@@ -19,7 +19,7 @@ function Read-Screen {
     Invoke-Device shell uiautomator dump /sdcard/bb-test.xml | Out-Null
     [xml]$xml = Invoke-Device shell cat /sdcard/bb-test.xml
     $script:nodes = $xml.SelectNodes('//node')
-    $script:screen = ($script:nodes | ForEach-Object { $_.text } | Where-Object { $_ }) -join '|'
+    $script:screen = ($script:nodes | Where-Object { $_.'resource-id' -ne 'ca.budgetbucket:id/undo' } | ForEach-Object { $_.text } | Where-Object { $_ }) -join '|'
 }
 
 function Tap-Control($label) {
@@ -48,10 +48,12 @@ function Submit-Expense($amount, $note) {
 }
 
 function Assert-Restart {
-    $before = $script:screen -replace '\|EXPENSE SAVED . UNDO',''
+    $before = $script:screen
     Assert-Offline
     Invoke-Device shell am force-stop $package
     Invoke-Device shell am start -W -n "$package/.MainActivity"
+    Read-Screen
+    Tap-Control 'Coffee'
     Read-Screen
     Assert-Offline
     if ($script:screen -cne $before) { throw "Changed after restart: $script:screen" }
@@ -69,6 +71,8 @@ Tap-Control '+ New bucket'
 Invoke-Device shell input text Coffee
 Read-Screen
 Tap-Control 'Create'
+Read-Screen
+Tap-Control 'Coffee'
 Read-Screen
 Submit-Expense '18.50' 'Latte'
 if ($screen -notmatch '\|Coffee\|\$18\.50\|\+\|[^|]+:\d{2}[^|]*\|\$18\.50\|Latte') {

@@ -32,6 +32,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+    private long expanded;
+    private long full;
     private YearMonth month = YearMonth.now();
     private String sectionKey = Ledger.OPTIONAL;
     private List<Ledger.Bucket> all = new ArrayList<>();
@@ -124,12 +126,17 @@ public class MainActivity extends Activity {
         LinearLayout tabs = line(controls);
         for (String key : new String[]{Ledger.OPTIONAL, Ledger.ESSENTIAL}) {
             Button tab = action(key.equals(Ledger.OPTIONAL) ? SECTIONS[0] : SECTIONS[1],
-                    () -> { sectionKey = key; render(); });
+                    () -> { sectionKey = key; full = expanded = 0; render(); });
             tab.setSelected(sectionKey.equals(key));
             if (tab.isSelected()) tab.setBackgroundColor(0xffccebdd);
             stretch(tabs, tab);
         }
         MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault());
+        if (full != 0) {
+            controls.addView(action("‹ All buckets", () -> { full = 0; render(); }));
+            for (Ledger.Bucket bucket : view.buckets) if (bucket.id == full) renderBucket(bucket);
+            return;
+        }
         controls.addView(label(Money.format(view.spent, currency) + " spent", 24));
         controls.addView(label("All buckets · " + Money.format(view.overall, currency), 14));
         if (view.buckets.isEmpty()) showMessage(R.string.empty, () -> createBucket());
@@ -197,16 +204,49 @@ public class MainActivity extends Activity {
         Button add = card.findViewById(R.id.add);
         add.setContentDescription(getString(R.string.add_expense, bucket.name));
         add.setOnClickListener(v -> purchase(bucket));
-        for (Ledger.Expense expense : bucket.expenses) {
-            View row = getLayoutInflater().inflate(R.layout.expense, card, false);
-            ((TextView) row.findViewById(R.id.time)).setText(dates.format(new Date(expense.timestamp())));
-            ((TextView) row.findViewById(R.id.amount)).setText(Money.format(BigInteger.valueOf(expense.cents()), currency));
-            TextView note = row.findViewById(R.id.note);
-            if (expense.note().isEmpty()) note.setVisibility(View.GONE);
-            else note.setText(expense.note());
-            card.addView(row);
-        }
         cards.addView(card);
+        if (full == 0) {
+            card.getChildAt(0).setOnClickListener(v -> {
+                expanded = expanded == bucket.id ? 0 : bucket.id;
+                render();
+            });
+            if (expanded != bucket.id) return;
+        }
+        if (bucket.expenses.isEmpty()) card.addView(label("No purchases this month", 15));
+        int count = full == 0 ? Math.min(5, bucket.expenses.size()) : bucket.expenses.size();
+        for (int i = 0; i < count; i++) {
+            Ledger.Expense expense = bucket.expenses.get(i);
+            expenseRow(card, expense, expense.name().isEmpty() ? expense.note() : expense.name());
+        }
+        if (full == 0) card.addView(action("View all (" + bucket.expenses.size() + ")", () -> {
+            full = bucket.id;
+            render();
+        }));
+    }
+
+    private void expenseRow(LinearLayout parent, Ledger.Expense expense, String description) {
+        View row = getLayoutInflater().inflate(R.layout.expense, parent, false);
+        ((TextView) row.findViewById(R.id.time)).setText(dates.format(new Date(expense.timestamp())));
+        ((TextView) row.findViewById(R.id.amount)).setText(Money.format(BigInteger.valueOf(expense.cents()), currency));
+        TextView note = row.findViewById(R.id.note);
+        if (description.isEmpty()) note.setVisibility(View.GONE);
+        else note.setText(description);
+        row.setOnClickListener(v -> details(expense));
+        parent.addView(row);
+    }
+
+    private void details(Ledger.Expense expense) {
+        editor = new AlertDialog.Builder(this)
+                .setTitle(Money.format(BigInteger.valueOf(expense.cents()), currency))
+                .setMessage(dates.format(new Date(expense.timestamp())) + "\n" + expense.name() + "\n" + expense.note())
+                .setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    @Override public void onBackPressed() {
+        if (full != 0) {
+            full = 0;
+            render();
+        } else super.onBackPressed();
     }
 
     private EditText field(LinearLayout form, int hint) {
@@ -250,6 +290,7 @@ public class MainActivity extends Activity {
                 return;
             }
             String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
+            full = expanded = 0;
             sectionKey = key;
             persist(dialog, () -> ledger.createBucket(value, key), true);
         });
