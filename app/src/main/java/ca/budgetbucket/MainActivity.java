@@ -307,7 +307,7 @@ public class MainActivity extends Activity {
             Ledger.Expense e = item.expense();
             total = total.add(BigInteger.valueOf(e.cents()));
             count++;
-            expenseRow(cards, e, (e.name().isEmpty() ? "" : e.name() + " · ") + item.bucket().name);
+            expenseRow(cards, e, (e.name().isEmpty() ? "" : e.name() + " · ") + item.description(currency));
         }
         cards.addView(label(count == 0 ? "No matches" : count + (count == 1 ? " purchase · " : " purchases · ")
                 + Money.format(total, currency), 18), 0);
@@ -318,11 +318,11 @@ public class MainActivity extends Activity {
         Ledger.Expense expense = item.expense();
         editor = new AlertDialog.Builder(this)
                 .setTitle(Money.format(BigInteger.valueOf(expense.cents()), currency))
-                .setMessage(dates.format(new Date(expense.timestamp())) + "\n" + item.bucket().name
+                .setMessage(dates.format(new Date(expense.timestamp())) + "\n" + item.description(currency)
                         + "\n" + expense.name() + "\n" + expense.note())
                 .setNeutralButton("Remove", (d, i) -> confirmRemove(expense.id()))
                 .setNegativeButton("Close", null)
-                .setPositiveButton("Edit", (d, i) -> purchase(item.bucket(), expense)).show();
+                .setPositiveButton("Edit", (d, i) -> purchase(item.portions().get(0).bucket(), expense)).show();
     }
 
     private void confirmRemove(long id) {
@@ -406,6 +406,35 @@ public class MainActivity extends Activity {
         return spinner(names, index);
     }
 
+    private record ShareField(Spinner bucket, EditText input) {}
+
+    private EditText shareAmount(LinearLayout parent, long cents) {
+        EditText input = field(parent, R.string.amount_hint);
+        input.setHint("Portion amount");
+        input.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if (cents > 0) input.setText(java.math.BigDecimal.valueOf(cents, 2).toPlainString());
+        return input;
+    }
+
+    private void addShare(LinearLayout parent, List<ShareField> fields, List<Ledger.Bucket> choices,
+                          Portion part) {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        parent.addView(group);
+        Spinner bucket = bucketPicker(choices, part == null ? 0 : part.bucket().id, "Choose bucket");
+        group.addView(bucket);
+        EditText amount = shareAmount(group, part == null ? 0 : part.cents());
+        ShareField share = new ShareField(bucket, amount);
+        fields.add(share);
+        group.addView(action("Remove portion", () -> {
+            fields.remove(share);
+            parent.removeView(group);
+            if (fields.size() == 1) fields.get(0).input().setVisibility(View.GONE);
+        }));
+        fields.get(0).input().setVisibility(View.VISIBLE);
+        if (part == null) amount.requestFocus();
+    }
+
     private void purchase(Ledger.Bucket selected) {
         purchase(selected, null);
     }
@@ -418,6 +447,17 @@ public class MainActivity extends Activity {
         amount.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         Spinner picker = bucketPicker(choices, selected == null ? 0 : selected.id, "Choose bucket");
         form.addView(picker);
+        List<Portion> previous = existing == null ? java.util.Collections.emptyList()
+                : history.byId.get(existing.id()).portions();
+        List<ShareField> shares = new ArrayList<>();
+        EditText first = shareAmount(form, previous.size() > 1 ? previous.get(0).cents() : 0);
+        first.setVisibility(View.GONE);
+        shares.add(new ShareField(picker, first));
+        LinearLayout parts = new LinearLayout(this);
+        parts.setOrientation(LinearLayout.VERTICAL);
+        form.addView(parts);
+        for (int i = 1; i < previous.size(); i++) addShare(parts, shares, choices, previous.get(i));
+        form.addView(action("Split", () -> addShare(parts, shares, choices, null)));
         EditText name = field(form, R.string.name_hint);
         EditText note = field(form, R.string.note_hint);
         ZonedDateTime original = existing == null ? ZonedDateTime.now()
@@ -440,16 +480,22 @@ public class MainActivity extends Activity {
         dialog.getButton(-1).setOnClickListener(v -> {
             try {
                 long cents = Money.cents(amount.getText().toString());
-                int index = picker.getSelectedItemPosition() - 1;
-                if (index < 0) {
-                    picker.performClick();
-                    return;
+                List<Portion> portions = new ArrayList<>();
+                for (ShareField share : shares) {
+                    int index = share.bucket().getSelectedItemPosition() - 1;
+                    if (index < 0) {
+                        share.bucket().performClick();
+                        return;
+                    }
+                    long value = shares.size() == 1 ? cents : Money.cents(share.input().getText().toString());
+                    portions.add(new Portion(choices.get(index), value));
                 }
+                Portion.validate(portions, cents);
                 long time = (existing == null ? ZonedDateTime.now() : original).with(date[0]).toInstant().toEpochMilli();
                 Ledger.Expense expense = new Ledger.Expense(existing == null ? 0 : existing.id(), cents, time,
                         note.getText().toString().trim(), name.getText().toString().trim());
                 persist(dialog, () -> {
-                    long id = ledger.recordExpense(choices.get(index).id, expense);
+                    long id = ledger.recordExpense(portions, expense);
                     if (existing == null) runOnUiThread(() -> offerUndo(id));
                     else runOnUiThread(() -> findViewById(R.id.undo).setVisibility(View.GONE));
                 }, false);

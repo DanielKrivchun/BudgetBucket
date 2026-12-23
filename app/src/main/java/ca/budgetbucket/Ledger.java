@@ -101,7 +101,8 @@ final class Ledger extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("INSERT INTO buckets(name, section) VALUES (?, ?)", new Object[]{name, section});
     }
 
-    long recordExpense(long bucketId, Expense expense) {
+    long recordExpense(List<Portion> portions, Expense expense) {
+        Portion.validate(portions, expense.cents());
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -119,8 +120,10 @@ final class Ledger extends SQLiteOpenHelper {
                     throw new android.database.sqlite.SQLiteException("Missing purchase");
                 db.delete("portions", "purchase_id=?", args);
             }
-            db.execSQL("INSERT INTO portions(purchase_id, bucket_id, cents) VALUES (?, ?, ?)",
-                    new Object[]{id, bucketId, expense.cents()});
+            for (Portion part : portions) {
+                db.execSQL("INSERT INTO portions(purchase_id, bucket_id, cents) VALUES (?, ?, ?)",
+                        new Object[]{id, part.bucket().id, part.cents()});
+            }
             db.setTransactionSuccessful();
             return id;
         } finally {
