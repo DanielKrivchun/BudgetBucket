@@ -38,7 +38,8 @@ function Submit-Expense($amount, $note) {
     Tap-Control 'Add expense to Coffee'
     Invoke-Device shell input text $amount
     if ($note) {
-        Invoke-Device shell input keyevent KEYCODE_TAB
+        Read-Screen
+        Tap-Control 'Note (optional)'
         Invoke-Device shell input text $note
     }
     Read-Screen
@@ -47,7 +48,7 @@ function Submit-Expense($amount, $note) {
 }
 
 function Assert-Restart {
-    $before = $script:screen
+    $before = $script:screen -replace '\|EXPENSE SAVED . UNDO',''
     Assert-Offline
     Invoke-Device shell am force-stop $package
     Invoke-Device shell am start -W -n "$package/.MainActivity"
@@ -70,7 +71,7 @@ Read-Screen
 Tap-Control 'Create'
 Read-Screen
 Submit-Expense '18.50' 'Latte'
-if ($screen -notmatch '\|Coffee\|\$18\.50\|\+\|[^|]+:\d{2}[^|]*\|\$18\.50\|Latte$') {
+if ($screen -notmatch '\|Coffee\|\$18\.50\|\+\|[^|]+:\d{2}[^|]*\|\$18\.50\|Latte') {
     throw "Unexpected purchase: $screen"
 }
 Assert-Restart

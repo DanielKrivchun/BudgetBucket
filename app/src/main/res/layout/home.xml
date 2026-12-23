@@ -26,9 +26,17 @@
     <LinearLayout android:id="@+id/controls" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical"
         android:paddingHorizontal="18dp" />
-    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent"
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:layout_marginTop="16dp" android:clipToPadding="false" android:paddingHorizontal="18dp">
         <LinearLayout android:id="@+id/cards" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical" />
     </ScrollView>
+    <Button android:id="@+id/undo" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:visibility="gone" android:text="@string/undo" />
+    <LinearLayout android:id="@+id/navigation" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center">
+        <Button android:id="@+id/global" android:layout_width="56dp" android:layout_height="48dp"
+            android:background="@drawable/action" android:text="@string/plus" android:textSize="24sp"
+            android:textColor="#FFFFFF" android:contentDescription="@string/global" />
+    </LinearLayout>
 </LinearLayout>

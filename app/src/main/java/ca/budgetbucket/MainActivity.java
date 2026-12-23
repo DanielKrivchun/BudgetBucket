@@ -19,6 +19,9 @@ import java.math.BigInteger;
 import java.text.DateFormat;
 import java.util.Date;
 import java.time.YearMonth;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import android.app.DatePickerDialog;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import android.view.Gravity;
@@ -43,8 +46,12 @@ public class MainActivity extends Activity {
         ledger = new Ledger(getApplicationContext());
         setContentView(R.layout.home);
         cards = findViewById(R.id.cards);
-        findViewById(R.id.create).setOnClickListener(v -> openEditor(null));
+        findViewById(R.id.create).setOnClickListener(v -> createBucket());
         findViewById(R.id.settings).setOnClickListener(v -> settings());
+        findViewById(R.id.global).setOnClickListener(v -> {
+            if (all.isEmpty()) createBucket();
+            else purchase(null);
+        });
         IO.execute(this::load);
     }
 
@@ -125,7 +132,7 @@ public class MainActivity extends Activity {
         MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault());
         controls.addView(label(Money.format(view.spent, currency) + " spent", 24));
         controls.addView(label("All buckets · " + Money.format(view.overall, currency), 14));
-        if (view.buckets.isEmpty()) showMessage(R.string.empty, () -> openEditor(null));
+        if (view.buckets.isEmpty()) showMessage(R.string.empty, () -> createBucket());
         for (Ledger.Bucket bucket : view.buckets) renderBucket(bucket);
     }
 
@@ -189,7 +196,7 @@ public class MainActivity extends Activity {
         ((TextView) card.findViewById(R.id.total)).setText(Money.format(bucket.total, currency));
         Button add = card.findViewById(R.id.add);
         add.setContentDescription(getString(R.string.add_expense, bucket.name));
-        add.setOnClickListener(v -> openEditor(bucket));
+        add.setOnClickListener(v -> purchase(bucket));
         for (Ledger.Expense expense : bucket.expenses) {
             View row = getLayoutInflater().inflate(R.layout.expense, card, false);
             ((TextView) row.findViewById(R.id.time)).setText(dates.format(new Date(expense.timestamp())));
@@ -210,52 +217,114 @@ public class MainActivity extends Activity {
         return input;
     }
 
-    // A null bucket creates a bucket; otherwise the purchase belongs to that bucket.
-    private void openEditor(Ledger.Bucket bucket) {
+    private LinearLayout form() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(pad, pad / 2, pad, 0);
-        EditText primary = field(form, bucket == null ? R.string.bucket_hint : R.string.amount_hint);
-        EditText note = bucket == null ? null : field(form, R.string.note_hint);
+        return form;
+    }
+
+    private AlertDialog showForm(String title, LinearLayout form, int confirm) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        editor = new AlertDialog.Builder(this).setTitle(title).setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(confirm, null).create();
+        form.getChildAt(0).requestFocus();
+        editor.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        editor.show();
+        return editor;
+    }
+
+    private void createBucket() {
+        LinearLayout form = form();
+        EditText name = field(form, R.string.bucket_hint);
         Spinner section = spinner(SECTIONS, sectionKey.equals(Ledger.OPTIONAL) ? 0 : 1);
-        if (bucket == null) form.addView(section);
-        if (bucket != null) {
-            primary.setHint("Amount (" + currency + ")");
-            // Request a keypad without silently stripping invalid characters from pasted input.
-            primary.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        form.addView(section);
+        AlertDialog dialog = showForm(getString(R.string.create_bucket), form, R.string.create);
+        dialog.getButton(-1).setOnClickListener(v -> {
+            String value = name.getText().toString().trim();
+            if (value.isEmpty()) {
+                name.setError(getString(R.string.no_name));
+                return;
+            }
+            String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
+            sectionKey = key;
+            persist(dialog, () -> ledger.createBucket(value, key), true);
+        });
+    }
+
+    private Spinner bucketPicker(List<Ledger.Bucket> choices, long selected) {
+        String[] names = new String[choices.size() + 1];
+        names[0] = "Choose bucket";
+        int index = 0;
+        for (int i = 0; i < choices.size(); i++) {
+            Ledger.Bucket b = choices.get(i);
+            names[i + 1] = b.name + " · " + b.section;
+            if (b.id == selected) index = i + 1;
         }
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(bucket == null ? getString(R.string.create_bucket) : getString(R.string.add_expense, bucket.name))
-                .setView(form)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(bucket == null ? R.string.create : R.string.save, null)
-                .create();
-        editor = dialog;
-        primary.requestFocus();
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        dialog.show();
-        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        save.setOnClickListener(v -> {
-            String value = primary.getText().toString().trim();
-            if (bucket == null) {
-                if (value.isEmpty()) {
-                    primary.setError(getString(R.string.no_name));
+        return spinner(names, index);
+    }
+
+    private void purchase(Ledger.Bucket selected) {
+        List<Ledger.Bucket> choices = all;
+        LinearLayout form = form();
+        EditText amount = field(form, R.string.amount_hint);
+        amount.setHint("Amount (" + currency + ")");
+        amount.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        Spinner picker = bucketPicker(choices, selected == null ? 0 : selected.id);
+        form.addView(picker);
+        EditText name = field(form, R.string.name_hint);
+        EditText note = field(form, R.string.note_hint);
+        LocalDate[] date = {LocalDate.now()};
+        Button change = new Button(this);
+        change.setText(date[0].toString());
+        change.setOnClickListener(v -> new DatePickerDialog(this, (d, y, m, day) -> {
+            date[0] = LocalDate.of(y, m + 1, day);
+            change.setText(date[0].toString());
+        }, date[0].getYear(), date[0].getMonthValue() - 1, date[0].getDayOfMonth()).show());
+        form.addView(change);
+        String title = selected == null ? getString(R.string.global) : getString(R.string.add_expense, selected.name);
+        AlertDialog dialog = showForm(title, form, R.string.save);
+        dialog.getButton(-1).setOnClickListener(v -> {
+            try {
+                long cents = Money.cents(amount.getText().toString());
+                int index = picker.getSelectedItemPosition() - 1;
+                if (index < 0) {
+                    picker.performClick();
                     return;
                 }
-                String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
-                sectionKey = key;
-                persist(dialog, () -> ledger.createBucket(value, key), true);
-            } else {
-                try {
-                    Ledger.Expense expense = new Ledger.Expense(Money.cents(value),
-                            System.currentTimeMillis(), note.getText().toString().trim());
-                    persist(dialog, () -> ledger.recordExpense(bucket.id, expense), false);
-                } catch (IllegalArgumentException e) {
-                    primary.setError(e.getMessage());
-                    primary.requestFocus();
-                }
+                long time = ZonedDateTime.now().with(date[0]).toInstant().toEpochMilli();
+                Ledger.Expense expense = new Ledger.Expense(0, cents, time,
+                        note.getText().toString().trim(), name.getText().toString().trim());
+                persist(dialog, () -> {
+                    long id = ledger.recordExpense(choices.get(index).id, expense);
+                    runOnUiThread(() -> offerUndo(id));
+                }, false);
+            } catch (IllegalArgumentException e) {
+                amount.setError(e.getMessage());
+                amount.requestFocus();
             }
+        });
+    }
+
+    private void offerUndo(long id) {
+        Button undo = findViewById(R.id.undo);
+        undo.setVisibility(View.VISIBLE);
+        undo.setOnClickListener(v -> {
+            undo.setVisibility(View.GONE);
+            IO.execute(() -> {
+                try {
+                    ledger.remove(id);
+                    load();
+                } catch (SQLiteException e) {
+                    runOnUiThread(() -> {
+                        offerUndo(id);
+                        Toast.makeText(this, R.string.save_error, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
         });
     }
 
