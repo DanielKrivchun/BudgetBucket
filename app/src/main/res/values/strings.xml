@@ -1,5 +1,5 @@
 <resources>
-    <string name="tracking">TRACKING  ·  CAD</string>
+    <string name="tracking">TRACKING · %1$s</string>
     <string name="buckets">Buckets</string>
     <string name="new_bucket">+ New bucket</string>
     <string name="plus">+</string>
@@ -14,4 +14,5 @@
     <string name="no_name">Enter a bucket name.</string>
     <string name="save_error">Could not save. Check available storage and try again.</string>
     <string name="load_error">Could not load purchases. Tap to retry.</string>
+    <string name="settings">Settings</string>
 </resources>

@@ -24,6 +24,12 @@ final class Money {
     }
 
     static String format(BigInteger cents) {
-        return NumberFormat.getCurrencyInstance(Locale.CANADA).format(new BigDecimal(cents, 2));
+        return format(cents, "CAD");
+    }
+
+    static String format(BigInteger cents, String code) {
+        NumberFormat format = NumberFormat.getCurrencyInstance(Locale.CANADA);
+        format.setCurrency(java.util.Currency.getInstance(code));
+        return format.format(new BigDecimal(cents, 2));
     }
 }

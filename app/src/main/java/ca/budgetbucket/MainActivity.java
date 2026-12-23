@@ -7,7 +7,8 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.widget.*;
+import java.util.ArrayList;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,6 +25,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+    private String currency = "CAD";
+    private static final String[] SECTIONS = {"Discretionary", "Non-discretionary"};
     private Ledger ledger;
     private LinearLayout cards;
     private AlertDialog editor;
@@ -34,6 +37,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.home);
         cards = findViewById(R.id.cards);
         findViewById(R.id.create).setOnClickListener(v -> openEditor(null));
+        findViewById(R.id.settings).setOnClickListener(v -> settings());
         IO.execute(this::load);
     }
 
@@ -45,9 +49,16 @@ public class MainActivity extends Activity {
 
     private void load() {
         try {
+            Ledger.Settings config = ledger.settings();
             List<Ledger.Bucket> buckets = ledger.readBuckets();
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
+                currency = config.currency();
+                ((TextView) findViewById(R.id.tracking)).setText(getString(R.string.tracking, currency));
+                if (!config.ready()) {
+                    onboarding();
+                    return;
+                }
                 cards.removeAllViews();
                 if (buckets.isEmpty()) {
                     showMessage(R.string.empty, () -> openEditor(null));
@@ -57,6 +68,48 @@ public class MainActivity extends Activity {
         } catch (SQLiteException e) {
             runOnUiThread(() -> showMessage(R.string.load_error, () -> IO.execute(this::load)));
         }
+    }
+
+    private void onboarding() {
+        String[] labels = {"Restaurants · Discretionary", "Culture · Discretionary",
+                "Shopping · Discretionary", "Groceries · Non-discretionary",
+                "Rent · Non-discretionary", "Utilities · Non-discretionary"};
+        boolean[] checked = new boolean[labels.length];
+        editor = new AlertDialog.Builder(this).setTitle("Choose starter buckets")
+                .setMultiChoiceItems(labels, checked, (dialog, i, selected) -> checked[i] = selected)
+                .setCancelable(false).setPositiveButton("Continue", null)
+                .setNegativeButton("Skip", null).show();
+        editor.getButton(-1).setOnClickListener(v -> {
+            List<Ledger.Bucket> choices = new ArrayList<>();
+            for (int i = 0; i < labels.length; i++) {
+                if (checked[i]) choices.add(new Ledger.Bucket(0, labels[i].split(" · ")[0],
+                        i < 3 ? Ledger.OPTIONAL : Ledger.ESSENTIAL));
+            }
+            persist(editor, () -> ledger.start(choices), false);
+        });
+        editor.getButton(-2).setOnClickListener(v -> persist(editor,
+                () -> ledger.start(new ArrayList<>()), false));
+    }
+
+    private Spinner spinner(String[] labels, int index) {
+        Spinner spinner = new Spinner(this);
+        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        spinner.setSelection(index);
+        spinner.setMinimumHeight(Math.round(48 * getResources().getDisplayMetrics().density));
+        return spinner;
+    }
+
+    private void settings() {
+        String[] codes = {"CAD", "USD", "EUR", "GBP", "AUD", "NZD", "INR", "MXN", "CHF"};
+        Spinner choice = spinner(codes, java.util.Arrays.asList(codes).indexOf(currency));
+        editor = new AlertDialog.Builder(this).setTitle("Settings · Primary currency")
+                .setMessage("Changes the currency label for all amounts. No exchange rate is applied.")
+                .setView(choice).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.save, null).show();
+        editor.getButton(-1).setOnClickListener(v -> {
+            String code = (String) choice.getSelectedItem();
+            persist(editor, () -> ledger.setCurrency(code), false);
+        });
     }
 
     private void showMessage(int message, Runnable action) {
@@ -74,14 +127,14 @@ public class MainActivity extends Activity {
     private void renderBucket(Ledger.Bucket bucket) {
         LinearLayout card = (LinearLayout) getLayoutInflater().inflate(R.layout.bucket, cards, false);
         ((TextView) card.findViewById(R.id.name)).setText(bucket.name);
-        ((TextView) card.findViewById(R.id.total)).setText(Money.format(bucket.total));
+        ((TextView) card.findViewById(R.id.total)).setText(Money.format(bucket.total, currency));
         Button add = card.findViewById(R.id.add);
         add.setContentDescription(getString(R.string.add_expense, bucket.name));
         add.setOnClickListener(v -> openEditor(bucket));
         for (Ledger.Expense expense : bucket.expenses) {
             View row = getLayoutInflater().inflate(R.layout.expense, card, false);
             ((TextView) row.findViewById(R.id.time)).setText(dates.format(new Date(expense.timestamp())));
-            ((TextView) row.findViewById(R.id.amount)).setText(Money.format(BigInteger.valueOf(expense.cents())));
+            ((TextView) row.findViewById(R.id.amount)).setText(Money.format(BigInteger.valueOf(expense.cents()), currency));
             TextView note = row.findViewById(R.id.note);
             if (expense.note().isEmpty()) note.setVisibility(View.GONE);
             else note.setText(expense.note());
@@ -106,7 +159,10 @@ public class MainActivity extends Activity {
         form.setPadding(pad, pad / 2, pad, 0);
         EditText primary = field(form, bucket == null ? R.string.bucket_hint : R.string.amount_hint);
         EditText note = bucket == null ? null : field(form, R.string.note_hint);
+        Spinner section = spinner(SECTIONS, 0);
+        if (bucket == null) form.addView(section);
         if (bucket != null) {
+            primary.setHint("Amount (" + currency + ")");
             // Request a keypad without silently stripping invalid characters from pasted input.
             primary.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         }
@@ -128,7 +184,8 @@ public class MainActivity extends Activity {
                     primary.setError(getString(R.string.no_name));
                     return;
                 }
-                persist(dialog, () -> ledger.createBucket(value), true);
+                String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
+                persist(dialog, () -> ledger.createBucket(value, key), true);
             } else {
                 try {
                     Ledger.Expense expense = new Ledger.Expense(Money.cents(value),

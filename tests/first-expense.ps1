@@ -61,6 +61,8 @@ if ($Serial -notmatch '^emulator-\d+$') { throw 'Use a disposable emulator.' }
 Assert-Offline
 Invoke-Device shell am start -W -n "$package/.MainActivity"
 Read-Screen
+Tap-Control 'Skip'
+Read-Screen
 if ($screen -notlike '*Create a bucket like Groceries*') { throw 'Expected a fresh install.' }
 Tap-Control '+ New bucket'
 Invoke-Device shell input text Coffee

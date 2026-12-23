@@ -15,12 +15,14 @@ final class Ledger extends SQLiteOpenHelper {
     static final class Bucket {
         final long id;
         final String name;
+        final String section;
         final List<Expense> expenses = new ArrayList<>();
         BigInteger total = BigInteger.ZERO;
 
-        Bucket(long id, String name) {
+        Bucket(long id, String name, String section) {
             this.id = id;
             this.name = name;
+            this.section = section;
         }
 
         void add(Expense expense) {
@@ -30,7 +32,7 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     Ledger(Context context) {
-        super(context, "ledger.db", null, 1);
+        super(context, "ledger.db", null, 2);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -38,6 +40,7 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
+        createSettings(db);
         db.execSQL("CREATE TABLE buckets (id INTEGER PRIMARY KEY, name TEXT NOT NULL " +
                 "CHECK(length(trim(name)) > 0), section TEXT NOT NULL DEFAULT 'discretionary')");
         db.execSQL("CREATE TABLE purchases (id INTEGER PRIMARY KEY, cents INTEGER NOT NULL " +
@@ -48,11 +51,49 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Missing migration from " + oldVersion + " to " + newVersion);
+        if (oldVersion < 2) {
+            createSettings(db);
+            db.execSQL("UPDATE settings SET ready = 1");
+        }
     }
 
-    void createBucket(String name) {
-        getWritableDatabase().execSQL("INSERT INTO buckets(name) VALUES (?)", new Object[]{name});
+    private void createSettings(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE settings (ready INTEGER, currency TEXT NOT NULL)");
+        db.execSQL("INSERT INTO settings VALUES (0, 'CAD')");
+    }
+
+    record Settings(boolean ready, String currency) {}
+
+    Settings settings() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT ready, currency FROM settings", null)) {
+            c.moveToFirst();
+            return new Settings(c.getInt(0) == 1, c.getString(1));
+        }
+    }
+
+    void setCurrency(String code) {
+        getWritableDatabase().execSQL("UPDATE settings SET currency=?", new Object[]{code});
+    }
+
+    static final String OPTIONAL = "discretionary";
+    static final String ESSENTIAL = "non-discretionary";
+
+    void start(List<Bucket> choices) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!settings().ready()) {
+                for (Bucket b : choices) createBucket(b.name, b.section);
+                db.execSQL("UPDATE settings SET ready=1");
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    void createBucket(String name, String section) {
+        getWritableDatabase().execSQL("INSERT INTO buckets(name, section) VALUES (?, ?)", new Object[]{name, section});
     }
 
     void recordExpense(long bucketId, Expense expense) {
@@ -71,7 +112,7 @@ final class Ledger extends SQLiteOpenHelper {
 
     List<Bucket> readBuckets() {
         List<Bucket> buckets = new ArrayList<>();
-        String query = "SELECT b.id, b.name, s.cents, p.purchased_at, p.note FROM buckets b " +
+        String query = "SELECT b.id, b.name, s.cents, p.purchased_at, p.note, b.section FROM buckets b " +
                 "LEFT JOIN portions s ON s.bucket_id = b.id " +
                 "LEFT JOIN purchases p ON p.id = s.purchase_id " +
                 "ORDER BY b.id DESC, p.purchased_at DESC, p.id DESC";
@@ -80,7 +121,7 @@ final class Ledger extends SQLiteOpenHelper {
             while (rows.moveToNext()) {
                 long id = rows.getLong(0);
                 if (bucket == null || bucket.id != id) {
-                    bucket = new Bucket(id, rows.getString(1));
+                    bucket = new Bucket(id, rows.getString(1), rows.getString(5));
                     buckets.add(bucket);
                 }
                 if (!rows.isNull(2)) {
