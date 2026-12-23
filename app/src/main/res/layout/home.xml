@@ -23,6 +23,9 @@
             android:text="@string/new_bucket" android:textAllCaps="false" android:textColor="#FFFFFF" />
     </LinearLayout>
 
+    <LinearLayout android:id="@+id/controls" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical"
+        android:paddingHorizontal="18dp" />
     <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent"
         android:layout_marginTop="16dp" android:clipToPadding="false" android:paddingHorizontal="18dp">
         <LinearLayout android:id="@+id/cards" android:layout_width="match_parent"

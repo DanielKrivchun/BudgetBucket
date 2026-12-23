@@ -18,6 +18,10 @@ import android.widget.Toast;
 import java.math.BigInteger;
 import java.text.DateFormat;
 import java.util.Date;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import android.view.Gravity;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +29,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+    private YearMonth month = YearMonth.now();
+    private String sectionKey = Ledger.OPTIONAL;
+    private List<Ledger.Bucket> all = new ArrayList<>();
     private String currency = "CAD";
     private static final String[] SECTIONS = {"Discretionary", "Non-discretionary"};
     private Ledger ledger;
@@ -59,15 +66,67 @@ public class MainActivity extends Activity {
                     onboarding();
                     return;
                 }
-                cards.removeAllViews();
-                if (buckets.isEmpty()) {
-                    showMessage(R.string.empty, () -> openEditor(null));
-                }
-                for (Ledger.Bucket bucket : buckets) renderBucket(bucket);
+                all = buckets;
+                render();
             });
         } catch (SQLiteException e) {
             runOnUiThread(() -> showMessage(R.string.load_error, () -> IO.execute(this::load)));
         }
+    }
+
+    private Button action(String label, Runnable click) {
+        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        b.setAllCaps(false);
+        b.setText(label);
+        b.setOnClickListener(v -> click.run());
+        return b;
+    }
+
+    private LinearLayout line(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        parent.addView(row);
+        return row;
+    }
+
+    private void stretch(LinearLayout row, View child) {
+        row.addView(child, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private TextView label(String text, int size) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(0xff172f29);
+        view.setGravity(Gravity.CENTER);
+        return view;
+    }
+
+    private void render() {
+        LinearLayout controls = findViewById(R.id.controls);
+        controls.removeAllViews();
+        cards.removeAllViews();
+        LinearLayout dates = line(controls);
+        Button previous = action("‹", () -> { month = month.minusMonths(1); render(); });
+        previous.setContentDescription("Previous month");
+        dates.addView(previous);
+        stretch(dates, label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 18));
+        Button next = action("›", () -> { month = month.plusMonths(1); render(); });
+        next.setContentDescription("Next month");
+        dates.addView(next);
+        LinearLayout tabs = line(controls);
+        for (String key : new String[]{Ledger.OPTIONAL, Ledger.ESSENTIAL}) {
+            Button tab = action(key.equals(Ledger.OPTIONAL) ? SECTIONS[0] : SECTIONS[1],
+                    () -> { sectionKey = key; render(); });
+            tab.setSelected(sectionKey.equals(key));
+            if (tab.isSelected()) tab.setBackgroundColor(0xffccebdd);
+            stretch(tabs, tab);
+        }
+        MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault());
+        controls.addView(label(Money.format(view.spent, currency) + " spent", 24));
+        controls.addView(label("All buckets · " + Money.format(view.overall, currency), 14));
+        if (view.buckets.isEmpty()) showMessage(R.string.empty, () -> openEditor(null));
+        for (Ledger.Bucket bucket : view.buckets) renderBucket(bucket);
     }
 
     private void onboarding() {
@@ -159,7 +218,7 @@ public class MainActivity extends Activity {
         form.setPadding(pad, pad / 2, pad, 0);
         EditText primary = field(form, bucket == null ? R.string.bucket_hint : R.string.amount_hint);
         EditText note = bucket == null ? null : field(form, R.string.note_hint);
-        Spinner section = spinner(SECTIONS, 0);
+        Spinner section = spinner(SECTIONS, sectionKey.equals(Ledger.OPTIONAL) ? 0 : 1);
         if (bucket == null) form.addView(section);
         if (bucket != null) {
             primary.setHint("Amount (" + currency + ")");
@@ -185,6 +244,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
+                sectionKey = key;
                 persist(dialog, () -> ledger.createBucket(value, key), true);
             } else {
                 try {
