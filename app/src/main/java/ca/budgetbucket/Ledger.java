@@ -110,7 +110,15 @@ final class Ledger extends SQLiteOpenHelper {
             values.put("purchased_at", expense.timestamp());
             values.put("name", expense.name());
             values.put("note", expense.note());
-            long id = db.insertOrThrow("purchases", null, values);
+            long id = expense.id();
+            if (id == 0) {
+                id = db.insertOrThrow("purchases", null, values);
+            } else {
+                String[] args = {Long.toString(id)};
+                if (db.update("purchases", values, "id=?", args) != 1)
+                    throw new android.database.sqlite.SQLiteException("Missing purchase");
+                db.delete("portions", "purchase_id=?", args);
+            }
             db.execSQL("INSERT INTO portions(purchase_id, bucket_id, cents) VALUES (?, ?, ?)",
                     new Object[]{id, bucketId, expense.cents()});
             db.setTransactionSuccessful();

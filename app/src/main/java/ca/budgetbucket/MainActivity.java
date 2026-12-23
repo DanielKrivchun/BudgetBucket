@@ -32,6 +32,11 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final DateFormat dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+    private History history;
+    private boolean activity;
+    private String search = "";
+    private long filterBucket;
+    private YearMonth filterMonth;
     private long expanded;
     private long full;
     private YearMonth month = YearMonth.now();
@@ -50,6 +55,10 @@ public class MainActivity extends Activity {
         cards = findViewById(R.id.cards);
         findViewById(R.id.create).setOnClickListener(v -> createBucket());
         findViewById(R.id.settings).setOnClickListener(v -> settings());
+        LinearLayout nav = findViewById(R.id.navigation);
+        nav.addView(action("Buckets", () -> { activity = false; full = 0; render(); }), 0,
+                new LinearLayout.LayoutParams(0, -2, 1));
+        stretch(nav, action("Activity", () -> { activity = true; render(); }));
         findViewById(R.id.global).setOnClickListener(v -> {
             if (all.isEmpty()) createBucket();
             else purchase(null);
@@ -76,6 +85,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 all = buckets;
+                history = new History(all);
                 render();
             });
         } catch (SQLiteException e) {
@@ -115,6 +125,12 @@ public class MainActivity extends Activity {
         LinearLayout controls = findViewById(R.id.controls);
         controls.removeAllViews();
         cards.removeAllViews();
+        ((TextView) findViewById(R.id.heading)).setText(activity ? "Activity" : "Buckets");
+        findViewById(R.id.create).setVisibility(activity ? View.GONE : View.VISIBLE);
+        if (activity) {
+            activityControls(controls);
+            return;
+        }
         LinearLayout dates = line(controls);
         Button previous = action("‹", () -> { month = month.minusMonths(1); render(); });
         previous.setContentDescription("Previous month");
@@ -235,14 +251,96 @@ public class MainActivity extends Activity {
         parent.addView(row);
     }
 
-    private void details(Ledger.Expense expense) {
+    private void activityControls(LinearLayout controls) {
+        LinearLayout top = line(controls);
+        EditText query = new EditText(this);
+        query.setHint("Search by name");
+        query.setSingleLine();
+        query.setText(search);
+        stretch(top, query);
+        top.addView(action("Clear", () -> {
+            search = "";
+            filterBucket = 0;
+            filterMonth = null;
+            render();
+        }));
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                search = s.toString();
+                results();
+            }
+        });
+        LinearLayout filters = line(controls);
+        Spinner buckets = bucketPicker(all, filterBucket, "All buckets");
+        stretch(filters, buckets);
+        List<YearMonth> months = new ArrayList<>();
+        if (filterMonth != null) months.add(filterMonth);
+        for (History.Item item : history.items) if (!months.contains(item.month())) months.add(item.month());
+        months.sort(java.util.Comparator.reverseOrder());
+        String[] labels = new String[months.size() + 1];
+        labels[0] = "All months";
+        for (int i = 0; i < months.size(); i++) labels[i + 1] = months.get(i).toString();
+        Spinner periods = spinner(labels, months.indexOf(filterMonth) + 1);
+        stretch(filters, periods);
+        AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(AdapterView<?> parent) {}
+            public void onItemSelected(AdapterView<?> parent, View v, int i, long id) {
+                if (!activity || !parent.isAttachedToWindow()) return;
+                if (parent == buckets) filterBucket = i == 0 ? 0 : all.get(i - 1).id;
+                else filterMonth = i == 0 ? null : months.get(i - 1);
+                results();
+            }
+        };
+        buckets.setOnItemSelectedListener(listener);
+        periods.setOnItemSelectedListener(listener);
+        results();
+    }
+
+    private void results() {
+        cards.removeAllViews();
+        BigInteger total = BigInteger.ZERO;
+        int count = 0;
+        for (History.Item item : history.items) {
+            if (!item.matches(search, filterBucket, filterMonth)) continue;
+            Ledger.Expense e = item.expense();
+            total = total.add(BigInteger.valueOf(e.cents()));
+            count++;
+            expenseRow(cards, e, (e.name().isEmpty() ? "" : e.name() + " · ") + item.bucket().name);
+        }
+        cards.addView(label(count == 0 ? "No matches" : count + (count == 1 ? " purchase · " : " purchases · ")
+                + Money.format(total, currency), 18), 0);
+    }
+
+    private void details(Ledger.Expense row) {
+        History.Item item = history.byId.get(row.id());
+        Ledger.Expense expense = item.expense();
         editor = new AlertDialog.Builder(this)
                 .setTitle(Money.format(BigInteger.valueOf(expense.cents()), currency))
-                .setMessage(dates.format(new Date(expense.timestamp())) + "\n" + expense.name() + "\n" + expense.note())
-                .setPositiveButton(android.R.string.ok, null).show();
+                .setMessage(dates.format(new Date(expense.timestamp())) + "\n" + item.bucket().name
+                        + "\n" + expense.name() + "\n" + expense.note())
+                .setNeutralButton("Remove", (d, i) -> confirmRemove(expense.id()))
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Edit", (d, i) -> purchase(item.bucket(), expense)).show();
+    }
+
+    private void confirmRemove(long id) {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Remove this purchase?")
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton("Remove", null).show();
+        editor = dialog;
+        dialog.getButton(-1).setOnClickListener(v -> persist(dialog, () -> {
+            ledger.remove(id);
+            runOnUiThread(() -> findViewById(R.id.undo).setVisibility(View.GONE));
+        }, false));
     }
 
     @Override public void onBackPressed() {
+        if (activity) {
+            activity = false;
+            render();
+            return;
+        }
         if (full != 0) {
             full = 0;
             render();
@@ -296,9 +394,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private Spinner bucketPicker(List<Ledger.Bucket> choices, long selected) {
+    private Spinner bucketPicker(List<Ledger.Bucket> choices, long selected, String prompt) {
         String[] names = new String[choices.size() + 1];
-        names[0] = "Choose bucket";
+        names[0] = prompt;
         int index = 0;
         for (int i = 0; i < choices.size(); i++) {
             Ledger.Bucket b = choices.get(i);
@@ -309,16 +407,27 @@ public class MainActivity extends Activity {
     }
 
     private void purchase(Ledger.Bucket selected) {
+        purchase(selected, null);
+    }
+
+    private void purchase(Ledger.Bucket selected, Ledger.Expense existing) {
         List<Ledger.Bucket> choices = all;
         LinearLayout form = form();
         EditText amount = field(form, R.string.amount_hint);
         amount.setHint("Amount (" + currency + ")");
         amount.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        Spinner picker = bucketPicker(choices, selected == null ? 0 : selected.id);
+        Spinner picker = bucketPicker(choices, selected == null ? 0 : selected.id, "Choose bucket");
         form.addView(picker);
         EditText name = field(form, R.string.name_hint);
         EditText note = field(form, R.string.note_hint);
-        LocalDate[] date = {LocalDate.now()};
+        ZonedDateTime original = existing == null ? ZonedDateTime.now()
+                : java.time.Instant.ofEpochMilli(existing.timestamp()).atZone(ZoneId.systemDefault());
+        if (existing != null) {
+            amount.setText(java.math.BigDecimal.valueOf(existing.cents(), 2).toPlainString());
+            name.setText(existing.name());
+            note.setText(existing.note());
+        }
+        LocalDate[] date = {original.toLocalDate()};
         Button change = new Button(this);
         change.setText(date[0].toString());
         change.setOnClickListener(v -> new DatePickerDialog(this, (d, y, m, day) -> {
@@ -327,7 +436,7 @@ public class MainActivity extends Activity {
         }, date[0].getYear(), date[0].getMonthValue() - 1, date[0].getDayOfMonth()).show());
         form.addView(change);
         String title = selected == null ? getString(R.string.global) : getString(R.string.add_expense, selected.name);
-        AlertDialog dialog = showForm(title, form, R.string.save);
+        AlertDialog dialog = showForm(existing == null ? title : "Edit purchase", form, R.string.save);
         dialog.getButton(-1).setOnClickListener(v -> {
             try {
                 long cents = Money.cents(amount.getText().toString());
@@ -336,12 +445,13 @@ public class MainActivity extends Activity {
                     picker.performClick();
                     return;
                 }
-                long time = ZonedDateTime.now().with(date[0]).toInstant().toEpochMilli();
-                Ledger.Expense expense = new Ledger.Expense(0, cents, time,
+                long time = (existing == null ? ZonedDateTime.now() : original).with(date[0]).toInstant().toEpochMilli();
+                Ledger.Expense expense = new Ledger.Expense(existing == null ? 0 : existing.id(), cents, time,
                         note.getText().toString().trim(), name.getText().toString().trim());
                 persist(dialog, () -> {
                     long id = ledger.recordExpense(choices.get(index).id, expense);
-                    runOnUiThread(() -> offerUndo(id));
+                    if (existing == null) runOnUiThread(() -> offerUndo(id));
+                    else runOnUiThread(() -> findViewById(R.id.undo).setVisibility(View.GONE));
                 }, false);
             } catch (IllegalArgumentException e) {
                 amount.setError(e.getMessage());
