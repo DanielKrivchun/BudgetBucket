@@ -1,0 +1,17 @@
+<resources>
+    <string name="tracking">TRACKING  ·  CAD</string>
+    <string name="buckets">Buckets</string>
+    <string name="new_bucket">+ New bucket</string>
+    <string name="plus">+</string>
+    <string name="add_expense">Add expense to %1$s</string>
+    <string name="create_bucket">Create a bucket</string>
+    <string name="bucket_hint">Bucket name</string>
+    <string name="create">Create</string>
+    <string name="save">Save</string>
+    <string name="amount_hint">Amount ($)</string>
+    <string name="note_hint">Note (optional)</string>
+    <string name="empty">Create a bucket like Groceries to start tracking your spending.</string>
+    <string name="no_name">Enter a bucket name.</string>
+    <string name="save_error">Could not save. Check available storage and try again.</string>
+    <string name="load_error">Could not load purchases. Tap to retry.</string>
+</resources>

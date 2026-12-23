@@ -1,1 +1,6 @@
 /.scratch/
+.gradle/
+.idea/
+build/
+local.properties
+*.iml

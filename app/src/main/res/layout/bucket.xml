@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/card"
+    android:layout_marginBottom="14dp" android:padding="18dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginEnd="8dp">
+            <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="17sp" android:textColor="#47625A" />
+            <TextView android:id="@+id/total" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="28sp" android:textStyle="bold" android:textColor="#172F29" />
+        </LinearLayout>
+        <Button android:id="@+id/add" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="@drawable/action" android:text="@string/plus"
+            android:textSize="24sp" android:textColor="#FFFFFF" />
+    </LinearLayout>
+</LinearLayout>
