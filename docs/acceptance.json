@@ -1,0 +1,122 @@
+[
+  {
+    "id": "BB-01",
+    "milestone": 1,
+    "method": "human",
+    "procedure": "From the open Buckets screen, enter $18.50 in Restaurants using its +. Time from first tap until save confirmation.",
+    "expected": "A familiar user records the correct amount in under 5 seconds without entering optional details.",
+    "evidence": "Android device and observed trial times or timed recording"
+  },
+  {
+    "id": "BB-02",
+    "milestone": 1,
+    "method": "ui",
+    "procedure": "Tap a row with six expenses, inspect a transaction, then open the full bucket.",
+    "expected": "Preview shows the five latest in the month. Details include date, time and supplied note. Full view shows all six. Row tap does not open entry.",
+    "evidence": "UI test or recording"
+  },
+  {
+    "id": "BB-03",
+    "milestone": 1,
+    "method": "ui",
+    "procedure": "Use global + to enter an amount, choose a bucket, save and undo.",
+    "expected": "Exactly one expense appears, then disappears. Section and overall totals return to their starting values.",
+    "evidence": "UI assertions before and after undo"
+  },
+  {
+    "id": "BB-04",
+    "milestone": 1,
+    "method": "test",
+    "procedure": "Split $100 into $70 Groceries and $30 Restaurants. Move the $30 portion to Culture.",
+    "expected": "Overall total stays $100. Groceries stays $70, Restaurants returns to $0 and Culture shows $30 in an otherwise empty month.",
+    "evidence": "Allocation and total assertions"
+  },
+  {
+    "id": "BB-05",
+    "milestone": 1,
+    "method": "device",
+    "procedure": "Start offline without an account in Tracking. Create a bucket and expense, force-stop and reopen offline.",
+    "expected": "The bucket, amount, date and note survive exactly once. No income or budget is required.",
+    "evidence": "Offline Android restart test"
+  },
+  {
+    "id": "BB-06",
+    "milestone": 1,
+    "method": "ui",
+    "procedure": "Reverse the top two buckets by spending in consecutive months. Switch months and find a purchase in Activity.",
+    "expected": "Order follows selected-month spending, highest first. Activity search and filter locate the correct record.",
+    "evidence": "UI assertions for both months and search"
+  },
+  {
+    "id": "BB-07",
+    "milestone": 2,
+    "method": "ui",
+    "procedure": "Budget $500 for Restaurants and $300 for Culture. Spend $125 and $75 respectively. Open Buckets.",
+    "expected": "Discretionary remaining is $600 without navigation. Rows show $375 and $225 left. Tracking instead shows $200 spent without budget bars.",
+    "evidence": "Screenshots of both modes"
+  },
+  {
+    "id": "BB-08",
+    "milestone": 2,
+    "method": "test",
+    "procedure": "Enter $80 in Tracking, switch to Budgeting with a $200 target, switch back and return. Test explicit plan reset separately.",
+    "expected": "Remaining is $120 before and after switching. Reset permits replanning without deleting the $80 expense or changing other months.",
+    "evidence": "Mode and reset state assertions"
+  },
+  {
+    "id": "BB-09",
+    "milestone": 2,
+    "method": "test",
+    "procedure": "Plan $5,000 income with a $500 or 10% goal. Allocate $4,500. Try another dollar. Confirm $4,200 actual income with the fixed goal.",
+    "expected": "Extra allocation is rejected. Planned amounts remain intact after correction. Show $300 spending shortfall and $800 gap including goal, not a combined $1,100.",
+    "evidence": "Calculation tests for both goal types"
+  },
+  {
+    "id": "BB-10",
+    "milestone": 2,
+    "method": "test",
+    "procedure": "Spend $320 against $300 Restaurants. Move $20 from Shopping for this month, then test an ongoing transfer separately.",
+    "expected": "Show $20 over before transfer and $0 remaining after. Total budget and spending stay unchanged. Only the ongoing change affects next month. Prior months never change.",
+    "evidence": "Three-month balance assertions"
+  },
+  {
+    "id": "BB-11",
+    "milestone": 2,
+    "method": "test",
+    "procedure": "Schedule monthly rent, reopen twice after its due date and advance to next month.",
+    "expected": "One entry per due occurrence. No inferred recurrence, duplicate posting or rollover of unused balances.",
+    "evidence": "Date-controlled test results"
+  },
+  {
+    "id": "BB-12",
+    "milestone": 3,
+    "method": "ui",
+    "procedure": "Compare two months with confirmed income of $5,000 each and spending of $4,000 then $4,200. Repeat with unconfirmed income.",
+    "expected": "Reports show $1,000 (20%) then $800 (16%) surplus, a $200 drop. Estimates are labelled. Surplus is not presented as an actual investment.",
+    "evidence": "Report screenshots and calculation tests"
+  },
+  {
+    "id": "BB-13",
+    "milestone": 3,
+    "method": "device",
+    "procedure": "Export synthetic split expenses to CSV. Restore an encrypted backup into a clean test profile. Try an incorrect password or key.",
+    "expected": "CSV reconciles without double counting. Correct restore preserves plans, transactions, splits, schedules and buckets. Incorrect credentials do not expose records or replace data.",
+    "evidence": "Export reconciliation, encryption configuration review and restore test log"
+  },
+  {
+    "id": "BB-14",
+    "milestone": 3,
+    "method": "visual",
+    "procedure": "Inspect both themes in Tracking and Budgeting, including empty, populated and overspent buckets. Customize and archive a bucket.",
+    "expected": "Large legible amounts, rounded cards, pastel accents and integrated budget bars; no clipped values, colour-only warnings or editing clutter. Archived history remains accessible.",
+    "evidence": "Labelled screenshots and reviewer notes"
+  },
+  {
+    "id": "BB-15",
+    "milestone": 3,
+    "method": "human",
+    "procedure": "After personal use, compare recording a purchase, checking discretionary funds and reviewing savings with the previous method.",
+    "expected": "The owner explicitly prefers Budget Bucket for everyday use. Record friction or missing capabilities even if the preference is positive.",
+    "evidence": "Owner feedback, not an agent inference"
+  }
+]
