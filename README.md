@@ -1,7 +1,8 @@
 # Budget Bucket
 
-Android expense tracking, stored locally in SQLite. The first slice supports named
-buckets and timestamped CAD purchases with optional notes. No account, budget,
+Android expense tracking, stored locally in SQLite. Choose starter buckets or skip setup, then track monthly spending across
+Discretionary and Non-discretionary buckets. Settings defaults to CAD; changing
+currency relabels amounts without conversion. No account, budget,
 or network is needed.
 
 ## Build and run
@@ -14,11 +15,24 @@ Use JDK 17 and Android SDK 35. Point `ANDROID_HOME` at the SDK or configure
 .\gradlew.bat installDebug
 ```
 
-Open Budget Bucket, tap **+ New bucket**, enter a name and tap **Create**.
+Open Budget Bucket, skip suggestions, tap **+ New bucket**, enter a name and tap **Create**.
 Tap **+** beside the bucket, enter a positive amount with at most two decimal
 places, optionally add a note, then tap **Save**.
 
-## Offline restart check
+Tap a bucket to preview five purchases or open its full monthly history.
+Use the global **+** for amount-first entry. **Split** adds another bucket;
+enter each portion, including the first, so they add up to the total. Tap a
+purchase in a bucket or Activity to edit it or confirm removal.
+
+## Device tests
+
+Run each flow separately on a fresh English-language phone emulator, with
+animations disabled. The tests add synthetic records. For the combined
+onboarding, Activity, history and split flow, run
+`./gradlew connectedDebugAndroidTest`. For the independent restart check,
+follow the steps below.
+
+### Offline restart check
 
 Use a fresh English-language phone emulator with the app installed but not
 opened. Enable airplane mode and turn off Wi-Fi. With Android platform tools

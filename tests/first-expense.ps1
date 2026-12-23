@@ -39,6 +39,10 @@ function Submit-Expense($amount, $note) {
     Invoke-Device shell input text $amount
     if ($note) {
         Read-Screen
+        if (!$script:nodes.Where({ $_.text -eq 'Note (optional)' })) {
+            Invoke-Device shell input keyevent KEYCODE_BACK
+            Read-Screen
+        }
         Tap-Control 'Note (optional)'
         Invoke-Device shell input text $note
     }
