@@ -25,6 +25,16 @@ function Enter-Plan($target) {
     Open-Control 'Start budgeting'
 }
 
+function New-TargetedBucket($name, $amount) {
+    Open-Control '+ New bucket'
+    Invoke-Device shell input text $name
+    Read-Screen
+    Tap-Control 'Monthly target'
+    Invoke-Device shell input text $amount
+    Read-Screen
+    Open-Control 'Create'
+}
+
 function Restart-Buckets {
     Invoke-Device shell am force-stop $package
     Invoke-Device shell am start -W -n "$package/.MainActivity" | Out-Null
@@ -94,5 +104,32 @@ Open-Control 'Next month'
 Assert-Visible 'Set monthly plan'
 Open-Control 'Next month'
 Assert-Visible '$200.00 left'
+Open-Control 'Settings'
+Open-Control 'Switch to Tracking'
+Open-Control '+ New bucket'
+Invoke-Device shell input text Books
+Read-Screen
+Open-Control 'Create'
+Open-Control 'Settings'
+Open-Control 'Switch to Budgeting'
+Assert-Visible 'Set target'
+Open-Control 'Set target'
+Invoke-Device shell input text 50
+Read-Screen
+Open-Control 'Save'
+Assert-Visible '$250.00 left'
+Assert-Visible '$50.00 left'
+Open-Control 'Next month'
+Open-Control 'Next month'
+New-TargetedBucket 'Travel' 250
+Assert-Visible '$50.00 unallocated'
+Open-Control 'Previous month'
+New-TargetedBucket 'Music' 250
+Assert-Visible 'Create a bucket'
+Assert-Visible '$50.00 available'
+Restart-Buckets
+1..4 | ForEach-Object { Open-Control 'Next month' }
+Assert-Visible '$50.00 unallocated'
+if ($screen -match 'Music') { throw "Overallocated bucket was saved: $screen" }
 Assert-Offline
 Write-Output "BB-08 passed: $screen"

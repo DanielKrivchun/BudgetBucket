@@ -11,7 +11,9 @@ section balance, overall budget and unallocated income. Each row shows how
 much is left or over, with spending and target below. [Budgeting checks](docs/tests/BB-07.md).
 
 Use **Settings → Switch to Budgeting** to plan the selected month with existing
-purchases. **Switch to Tracking** hides the plan without clearing it. To start
+purchases. **Switch to Tracking** hides the plan without clearing it. If you
+add a bucket in Tracking, use **Set target** on its row when you return to
+Budgeting to allocate money for the selected month. To start
 over, open the month in Buckets, select **Settings → Reset monthly plan** and
 review the confirmation. **Set monthly plan** replaces only that month's income
 and targets. Expenses, buckets and other months stay intact.

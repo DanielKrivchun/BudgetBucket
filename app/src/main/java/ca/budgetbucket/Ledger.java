@@ -132,14 +132,34 @@ final class Ledger extends SQLiteOpenHelper {
                             new Object[]{b.target, month.toString(), b.id});
                 }
             } else {
-                db.execSQL("INSERT OR REPLACE INTO month_plans VALUES (?, ?)", new Object[]{month.toString(), income});
-                for (Bucket b : choices) insertTarget(db, month, b.id, b.target);
+                Map<Long, Long> targets = new HashMap<>();
+                for (Bucket b : choices) targets.put(b.id, b.target);
+                replaceMonth(db, month, new MonthlyPlan(income, targets));
                 setBudgeting(true);
             }
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+    }
+
+    void assignTarget(YearMonth month, long bucketId, long target) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            MonthlyPlan plan = MonthlyPlan.resolve(settings(), readBuckets(), monthOverrides(), month);
+            if (plan == null || plan.targets().containsKey(bucketId))
+                throw new IllegalArgumentException("The plan has changed. Reopen the month.");
+            replaceMonth(db, month, plan.withTarget(bucketId, target));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void replaceMonth(SQLiteDatabase db, YearMonth month, MonthlyPlan plan) {
+        db.execSQL("INSERT OR REPLACE INTO month_plans VALUES (?, ?)", new Object[]{month.toString(), plan.income()});
+        plan.targets().forEach((id, target) -> insertTarget(db, month, id, target));
     }
 
     private void insertTarget(SQLiteDatabase db, YearMonth month, long id, long target) {
@@ -207,12 +227,12 @@ final class Ledger extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             Settings config = settings();
-            Map<YearMonth, MonthlyPlan> overrides = monthOverrides();
-            MonthlyPlan plan = config.budgeting()
-                    ? MonthlyPlan.resolve(config, readBuckets(), overrides, from) : null;
+            Map<YearMonth, MonthlyPlan> overrides = config.budgeting() ? monthOverrides() : java.util.Collections.emptyMap();
+            List<Bucket> buckets = config.budgeting() ? readBuckets() : java.util.Collections.emptyList();
+            MonthlyPlan plan = config.budgeting() ? MonthlyPlan.resolve(config, buckets, overrides, from) : null;
             if (plan != null) {
                 if (target == null) throw new IllegalArgumentException("Enter a target.");
-                if (target > plan.unallocated())
+                if (target > plan.availableForNewBucket(buckets, overrides.containsKey(from)))
                     throw new IllegalArgumentException("Target exceeds unallocated income.");
             }
             if (plan != null && overrides.containsKey(from)) {

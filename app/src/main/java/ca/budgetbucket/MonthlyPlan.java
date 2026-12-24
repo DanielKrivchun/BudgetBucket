@@ -10,11 +10,32 @@ record MonthlyPlan(long income, Map<Long, Long> targets) {
                                Map<YearMonth, MonthlyPlan> overrides, YearMonth month) {
         if (overrides.containsKey(month)) return overrides.get(month);
         if (config.from() == null || month.isBefore(config.from())) return null;
+        return new MonthlyPlan(config.income(), ongoingTargets(buckets, month));
+    }
+
+    static Map<Long, Long> ongoingTargets(List<Ledger.Bucket> buckets, YearMonth month) {
         Map<Long, Long> targets = new HashMap<>();
         for (Ledger.Bucket b : buckets) {
             if (b.from != null && !month.isBefore(b.from)) targets.put(b.id, b.target);
         }
-        return new MonthlyPlan(config.income(), targets);
+        return targets;
+    }
+
+    MonthlyPlan withTarget(long id, long target) {
+        if (target > unallocated()) throw new IllegalArgumentException("Target exceeds unallocated income.");
+        Map<Long, Long> updated = new HashMap<>(targets);
+        updated.put(id, target);
+        return new MonthlyPlan(income, updated);
+    }
+
+    // Ongoing targets can start in different months. Reserve later commitments too.
+    long availableForNewBucket(List<Ledger.Bucket> buckets, boolean thisMonthOnly) {
+        if (thisMonthOnly) return unallocated();
+        long left = income;
+        for (Ledger.Bucket b : buckets) {
+            if (b.target != null) left -= b.target;
+        }
+        return left;
     }
 
     long unallocated() {
