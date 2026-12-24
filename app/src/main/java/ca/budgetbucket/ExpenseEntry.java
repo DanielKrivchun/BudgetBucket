@@ -258,7 +258,7 @@ final class ExpenseEntry extends LinearLayout {
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         b.setTextColor(INK);
         if (bucket != null) {
-            b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(bucket.name), 0, 0, 0);
+            b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(getContext(), bucket.name, 1), null, null, null);
             b.setCompoundDrawablePadding(px(10));
         }
         return b;

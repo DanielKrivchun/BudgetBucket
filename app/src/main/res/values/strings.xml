@@ -1,4 +1,10 @@
 <resources>
+    <string name="budgeting">BUDGETING · %1$s</string>
+    <string name="income">Monthly income</string>
+    <string name="over_income">%1$s over projected income</string>
+    <string name="unallocated">%1$s unallocated</string>
+    <string name="target">Monthly target</string>
+    <string name="start_plan">Start budgeting</string>
     <string name="tracking">TRACKING · %1$s</string>
     <string name="buckets">Buckets</string>
     <string name="new_bucket">+ New bucket</string>

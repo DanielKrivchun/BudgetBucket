@@ -32,7 +32,7 @@ public class TrackingTest {
             tap("Restaurants · Discretionary");
             tap("Culture · Discretionary");
             tap("Groceries · Non-discretionary");
-            tap("Continue");
+            tap("Tracking");
             visible("Restaurants");
             onView(withContentDescription("Add expense to Restaurants")).perform(click());
             visible("7");

@@ -32,7 +32,7 @@ The [expense-entry prototype](./expense.html) uses five sample buckets for the c
 
 ## Android implementation
 
-Tracking uses the solid cobalt header, bundled Inter, static tinted icons, inline monthly history and the native expense editor. Tracking has no budget denominator: do not drain its icons. The prototype's remaining amounts and variable fills belong to future Budgeting work.
+Tracking uses the solid cobalt header, bundled Inter, static tinted icons, inline monthly history and the native expense editor. Tracking has no budget denominator: do not drain its icons. Budgeting shows remaining amounts and drains only the tinted backdrop, leaving the pictogram fixed. Overspent rows show the amount over in red.
 
 Back from Details or Split discards only that step's unconfirmed changes. Done and Apply split update the draft; Save writes the purchase. While editing, hide Undo for the previous purchase so it cannot discard the draft. Restore it on cancellation. Split feedback shows how much is unassigned or over the purchase total.
 

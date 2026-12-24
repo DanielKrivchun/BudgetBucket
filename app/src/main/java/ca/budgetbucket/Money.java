@@ -10,14 +10,18 @@ final class Money {
     private static final Pattern AMOUNT = Pattern.compile("(?:[0-9]+(?:[.,][0-9]{1,2})?|[.,][0-9]{1,2})");
 
     static long cents(String input) {
+        long cents = allocation(input);
+        if (cents == 0) throw new IllegalArgumentException("Enter an amount greater than zero.");
+        return cents;
+    }
+
+    static long allocation(String input) {
         String value = input.trim();
         if (!AMOUNT.matcher(value).matches()) {
             throw new IllegalArgumentException("Enter an amount with up to two decimal places.");
         }
         try {
-            long cents = new BigDecimal(value.replace(',', '.')).movePointRight(2).longValueExact();
-            if (cents > 0) return cents;
-            throw new IllegalArgumentException("Enter an amount greater than zero.");
+            return new BigDecimal(value.replace(',', '.')).movePointRight(2).longValueExact();
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("Amount is too large.", e);
         }

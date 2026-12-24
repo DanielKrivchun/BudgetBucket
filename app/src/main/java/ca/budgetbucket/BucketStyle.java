@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.widget.TextView;
 import java.util.Locale;
 
@@ -31,17 +33,36 @@ final class BucketStyle {
         return new InsetDrawable(rounded(context, open ? BLUE : 0xffeaf0ff, 16), dp(context, 8));
     }
 
-    static int icon(String name) {
+    private record Icon(int glyph, int color) {}
+
+    static Drawable icon(Context context, String name, double fraction) {
+        Icon icon = artwork(name);
+        Drawable base = context.getDrawable(R.drawable.silhouette).mutate();
+        base.setTint(icon.color());
+        base.setAlpha(102);
+        Drawable glyph = context.getDrawable(icon.glyph());
+        if (fraction >= 1) return new LayerDrawable(new Drawable[]{base, glyph});
+
+        Drawable faint = context.getDrawable(R.drawable.silhouette).mutate();
+        faint.setTint(icon.color());
+        faint.setAlpha(24);
+        base.setAlpha(86);
+        ClipDrawable fill = new ClipDrawable(base, android.view.Gravity.BOTTOM, ClipDrawable.VERTICAL);
+        fill.setLevel((int) Math.round(10000 * Math.max(0, fraction)));
+        return new LayerDrawable(new Drawable[]{faint, fill, glyph});
+    }
+
+    private static Icon artwork(String name) {
         return switch (name.toLowerCase(Locale.ROOT).trim()) {
-            case "restaurants", "restaurant", "dining out", "food" -> R.drawable.dining;
-            case "coffee", "cafe" -> R.drawable.coffee;
-            case "shopping" -> R.drawable.shopping;
-            case "games", "gaming" -> R.drawable.games;
-            case "movies", "culture", "entertainment" -> R.drawable.ticket;
-            case "rent", "housing", "mortgage" -> R.drawable.house;
-            case "groceries" -> R.drawable.groceries;
-            case "utilities", "electricity" -> R.drawable.utilities;
-            default -> R.drawable.pocket;
+            case "restaurants", "restaurant", "dining out", "food" -> new Icon(R.drawable.dining, 0xff008477);
+            case "coffee", "cafe" -> new Icon(R.drawable.coffee, 0xff428326);
+            case "shopping" -> new Icon(R.drawable.shopping, 0xffE86511);
+            case "games", "gaming" -> new Icon(R.drawable.games, 0xffCF2844);
+            case "movies", "culture", "entertainment" -> new Icon(R.drawable.ticket, 0xff7040DB);
+            case "rent", "housing", "mortgage" -> new Icon(R.drawable.house, 0xff315CCE);
+            case "groceries" -> new Icon(R.drawable.groceries, 0xff168369);
+            case "utilities", "electricity" -> new Icon(R.drawable.utilities, 0xffA65B10);
+            default -> new Icon(R.drawable.pocket, 0xff315CCE);
         };
     }
 }

@@ -11,16 +11,34 @@ final class MonthView {
     BigInteger spent = BigInteger.ZERO;
     BigInteger overall = BigInteger.ZERO;
 
+    BigInteger budget = BigInteger.ZERO;
+    BigInteger totalBudget = BigInteger.ZERO;
+
+    static BigInteger unallocated(long income, List<Ledger.Bucket> buckets) {
+        BigInteger available = BigInteger.valueOf(income);
+        for (Ledger.Bucket bucket : buckets) {
+            if (bucket.target == null) throw new IllegalArgumentException("Enter a target for each bucket.");
+            available = available.subtract(BigInteger.valueOf(bucket.target));
+        }
+        return available;
+    }
+
+    BigInteger remaining() { return budget.subtract(spent); }
+    BigInteger overallRemaining() { return totalBudget.subtract(overall); }
+
     MonthView(List<Ledger.Bucket> all, YearMonth month, String section, ZoneId zone) {
         long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         for (Ledger.Bucket source : all) {
-            Ledger.Bucket bucket = new Ledger.Bucket(source.id, source.name, source.section);
+            long target = source.from == null || month.isBefore(source.from) ? 0 : source.target;
+            Ledger.Bucket bucket = new Ledger.Bucket(source.id, source.name, source.section, target, source.from);
+            totalBudget = totalBudget.add(BigInteger.valueOf(target));
             for (Ledger.Expense entry : source.expenses) {
                 if (entry.timestamp() >= start && entry.timestamp() < end) bucket.add(entry);
             }
             overall = overall.add(bucket.total);
             if (section.equals(bucket.section)) {
+                budget = budget.add(BigInteger.valueOf(target));
                 spent = spent.add(bucket.total);
                 buckets.add(bucket);
             }

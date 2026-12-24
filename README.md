@@ -1,9 +1,17 @@
 # Budget Bucket
 
-Android expense tracking, stored locally in SQLite. Choose starter buckets or skip setup, then track monthly spending across
-Discretionary and Non-discretionary buckets. Settings defaults to CAD; changing
-currency relabels amounts without conversion. No account, budget,
-or network is needed.
+Android expense tracking and budgeting, stored locally in SQLite. Choose starter
+buckets and select **Tracking** or **Budgeting**. **Skip** starts Tracking
+with an empty list. Both modes open on the current month's Discretionary buckets.
+
+Budgeting asks for projected monthly income and a target for each selected
+bucket. Enter zero explicitly for a bucket with no allowance. Targets cannot
+exceed income in total, but spending is never blocked. The header shows the
+section balance, overall budget and unallocated income. Each row shows how
+much is left or over, with spending and target below. [Budgeting checks](docs/tests/BB-07.md).
+
+The default currency is CAD. Changing it in Settings relabels amounts without
+conversion. Neither mode needs an account or network. Tracking needs no budget.
 
 ## Build and run
 
