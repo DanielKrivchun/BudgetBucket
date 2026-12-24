@@ -27,10 +27,15 @@ final class MonthView {
     BigInteger overallRemaining() { return totalBudget.subtract(overall); }
 
     MonthView(List<Ledger.Bucket> all, YearMonth month, String section, ZoneId zone) {
+        this(all, month, section, zone, null);
+    }
+
+    MonthView(List<Ledger.Bucket> all, YearMonth month, String section, ZoneId zone, MonthlyPlan plan) {
         long start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         long end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
         for (Ledger.Bucket source : all) {
-            long target = source.from == null || month.isBefore(source.from) ? 0 : source.target;
+            long target = plan != null ? plan.targets().getOrDefault(source.id, 0L)
+                    : source.from == null || month.isBefore(source.from) ? 0 : source.target;
             Ledger.Bucket bucket = new Ledger.Bucket(source.id, source.name, source.section, target, source.from);
             totalBudget = totalBudget.add(BigInteger.valueOf(target));
             for (Ledger.Expense entry : source.expenses) {

@@ -26,6 +26,20 @@ public class TrackingTest {
         onView(withText(text)).check(matches(isDisplayed()));
     }
 
+    // Recreation returns before the background ledger read necessarily reaches the UI.
+    private void reopen(ActivityScenario<MainActivity> scenario) {
+        scenario.recreate();
+        long deadline = android.os.SystemClock.uptimeMillis() + 5000;
+        java.util.concurrent.atomic.AtomicBoolean loaded = new java.util.concurrent.atomic.AtomicBoolean();
+        do {
+            scenario.onActivity(activity -> loaded.set(
+                    ((android.widget.TextView) activity.findViewById(R.id.tracking)).length() > 0));
+            if (loaded.get()) return;
+            android.os.SystemClock.sleep(20);
+        } while (android.os.SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Ledger did not load after recreation");
+    }
+
     @Test public void trackOffline() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
 
@@ -44,7 +58,7 @@ public class TrackingTest {
             tap("Settings");
             choose("CAD", "EUR");
             tap("Save");
-            scenario.recreate();
+            reopen(scenario);
             visible("TRACKING · EUR");
             tap("Settings");
             choose("EUR", "CAD");
@@ -106,7 +120,7 @@ public class TrackingTest {
             visible("No matches");
             tap("Clear");
             visible("1 purchase · $100.00");
-            scenario.recreate();
+            reopen(scenario);
             visible("All buckets · $100.00");
             onView(withText("$30.00")).check(matches(hasSibling(withText("Culture"))));
             onView(withText("$0.00")).check(matches(hasSibling(withText("Restaurants"))));

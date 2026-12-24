@@ -10,6 +10,12 @@ exceed income in total, but spending is never blocked. The header shows the
 section balance, overall budget and unallocated income. Each row shows how
 much is left or over, with spending and target below. [Budgeting checks](docs/tests/BB-07.md).
 
+Use **Settings → Switch to Budgeting** to plan the selected month with existing
+purchases. **Switch to Tracking** hides the plan without clearing it. To start
+over, open the month in Buckets, select **Settings → Reset monthly plan** and
+review the confirmation. **Set monthly plan** replaces only that month's income
+and targets. Expenses, buckets and other months stay intact.
+
 The default currency is CAD. Changing it in Settings relabels amounts without
 conversion. Neither mode needs an account or network. Tracking needs no budget.
 
@@ -41,6 +47,13 @@ animations disabled. The tests add synthetic records. For the combined
 onboarding, Activity, history and split flow, run
 `./gradlew connectedDebugAndroidTest`. For the independent restart check,
 follow the steps below.
+
+### Mode switching and reset (BB-08)
+
+With the debug APK installed on a fresh offline emulator, run
+`./tests/mode-switch.ps1 -Serial emulator-5554` (substitute your serial).
+The [test](tests/mode-switch.ps1) checks the same purchase across both modes,
+cancels a reset, then resets and replans one month across cold launches.
 
 ### Offline restart check
 

@@ -21,6 +21,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,8 +45,10 @@ public class MainActivity extends Activity {
     private YearMonth month = YearMonth.now();
     private String sectionKey = Ledger.OPTIONAL;
     private List<Ledger.Bucket> all = new ArrayList<>();
-    private Long income;
-    private YearMonth planFrom;
+    private boolean budgeting;
+    private Ledger.Settings config;
+    private Map<YearMonth, MonthlyPlan> overrides;
+    private MonthlyPlan plan;
     private String currency = "CAD";
     private static final String[] SECTIONS = {"Discretionary", "Non-discretionary"};
     private Ledger ledger;
@@ -80,13 +83,15 @@ public class MainActivity extends Activity {
         try {
             Ledger.Settings config = ledger.settings();
             List<Ledger.Bucket> buckets = ledger.readBuckets();
+            Map<YearMonth, MonthlyPlan> savedPlans = ledger.monthOverrides();
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 currency = config.currency();
                 ((TextView) findViewById(R.id.tracking)).setText(getString(
-                        config.income() == null ? R.string.tracking : R.string.budgeting, currency));
-                income = config.income();
-                planFrom = config.from();
+                        config.budgeting() ? R.string.budgeting : R.string.tracking, currency));
+                budgeting = config.budgeting();
+                this.config = config;
+                overrides = savedPlans;
                 if (!config.ready()) {
                     onboarding();
                     return;
@@ -136,6 +141,7 @@ public class MainActivity extends Activity {
 
     private void render() {
         collapse();
+        plan = MonthlyPlan.resolve(config, all, overrides, month);
         LinearLayout filters = findViewById(R.id.filters);
         filters.removeAllViews();
         LinearLayout controls = findViewById(R.id.controls);
@@ -174,13 +180,15 @@ public class MainActivity extends Activity {
             }
             stretch(tabs, tab);
         }
-        MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault());
+        MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault(), plan);
+        if (budgeting && plan == null)
+            filters.addView(action("Set monthly plan", () -> plan(all, null)));
         if (full != 0) {
             filters.addView(action("‹ All buckets", () -> { full = 0; render(); }));
             for (Ledger.Bucket bucket : view.buckets) if (bucket.id == full) renderBucket(bucket);
             return;
         }
-        boolean planned = planFrom != null && !month.isBefore(planFrom);
+        boolean planned = budgeting && plan != null;
         TextView spent = label(planned ? balance(view.remaining()) : Money.format(view.spent, currency) + " spent", 34);
         spent.setGravity(Gravity.START);
         spent.setPadding(0, dp(this, 12), 0, dp(this, 4));
@@ -194,7 +202,7 @@ public class MainActivity extends Activity {
             summary(controls, "All buckets · " + (view.overallRemaining().signum() < 0
                     ? balance(view.overallRemaining()) + " on " + total
                     : balance(view.overallRemaining()) + " of " + total));
-            summary(controls, Money.format(BigInteger.valueOf(income).subtract(view.totalBudget), currency)
+            summary(controls, Money.format(BigInteger.valueOf(plan.unallocated()), currency)
                     + " unallocated");
         } else {
             summary(controls, "All buckets · " + Money.format(view.overall, currency));
@@ -239,7 +247,7 @@ public class MainActivity extends Activity {
             }
             if (v == editor.getButton(-3)) {
                 editor.dismiss();
-                plan(choices, checked);
+                plan(choices, () -> onboarding(checked));
             } else {
                 persist(editor, () -> ledger.start(choices), false);
             }
@@ -260,15 +268,17 @@ public class MainActivity extends Activity {
         return input;
     }
 
-    private void plan(List<Ledger.Bucket> choices, boolean[] checked) {
+    private void plan(List<Ledger.Bucket> choices, Runnable returnToSetup) {
         LinearLayout form = form();
         EditText projected = allocationField(form, "Projected monthly income", R.string.income);
         List<EditText> targets = new ArrayList<>();
         for (Ledger.Bucket b : choices) targets.add(allocationField(form, b.name, R.string.target));
         TextView status = label("", 15);
         form.addView(status);
-        AlertDialog dialog = showForm("Monthly budget · " + currency, form, R.string.start_plan);
-        dialog.setOnCancelListener(d -> onboarding(checked));
+        YearMonth from = month;
+        AlertDialog dialog = showForm(from.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " · " + currency,
+                form, R.string.start_plan);
+        if (returnToSetup != null) dialog.setOnCancelListener(d -> returnToSetup.run());
         dialog.getButton(-2).setOnClickListener(v -> dialog.cancel());
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -295,16 +305,18 @@ public class MainActivity extends Activity {
             try {
                 long amount = Money.allocation(projected.getText().toString());
                 List<Ledger.Bucket> planned = new ArrayList<>();
-                YearMonth from = YearMonth.now();
                 for (int i = 0; i < choices.size(); i++) {
                     Ledger.Bucket b = choices.get(i);
                     current = targets.get(i);
-                    planned.add(new Ledger.Bucket(0, b.name, b.section,
+                    planned.add(new Ledger.Bucket(b.id, b.name, b.section,
                             Money.allocation(current.getText().toString()), from));
                 }
                 if (MonthView.unallocated(amount, planned).signum() < 0)
                     throw new IllegalArgumentException("Targets exceed projected income.");
-                persist(dialog, () -> ledger.start(planned, amount, from), false);
+                persist(dialog, () -> {
+                    if (returnToSetup != null) ledger.start(planned, amount, from);
+                    else ledger.planMonth(from, amount, planned);
+                }, false);
             } catch (IllegalArgumentException e) {
                 current.requestFocus();
                 current.setError(e.getMessage());
@@ -323,14 +335,43 @@ public class MainActivity extends Activity {
     private void settings() {
         String[] codes = {"CAD", "USD", "EUR", "GBP", "AUD", "NZD", "INR", "MXN", "CHF"};
         Spinner choice = spinner(codes, java.util.Arrays.asList(codes).indexOf(currency));
-        editor = new AlertDialog.Builder(this).setTitle("Settings · Primary currency")
-                .setMessage("Changes the currency label for all amounts. No exchange rate is applied.")
-                .setView(choice).setNegativeButton(android.R.string.cancel, null)
+        LinearLayout form = form();
+        form.addView(action(budgeting ? "Switch to Tracking" : "Switch to Budgeting", () -> {
+            if (!budgeting && plan == null) {
+                editor.dismiss();
+                plan(all, null);
+            } else {
+                boolean enabled = !budgeting;
+                persist(editor, () -> ledger.setBudgeting(enabled), false);
+            }
+        }));
+        if (budgeting && plan != null && !activity) {
+            form.addView(action("Reset monthly plan", this::previewReset));
+        }
+        form.addView(label("Primary currency", 16));
+        form.addView(choice);
+        form.addView(label("Changes labels only. No exchange rate is applied.", 13));
+        editor = new AlertDialog.Builder(this).setTitle("Settings")
+                .setView(form).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.save, null).show();
         editor.getButton(-1).setOnClickListener(v -> {
             String code = (String) choice.getSelectedItem();
             persist(editor, () -> ledger.setCurrency(code), false);
         });
+    }
+
+    private void previewReset() {
+        editor.dismiss();
+        YearMonth selected = month;
+        String period = selected.format(DateTimeFormatter.ofPattern("MMMM yyyy"));
+        String message = "Clear projected income (" + Money.format(BigInteger.valueOf(plan.income()), currency)
+                + ") and all bucket targets (" + Money.format(BigInteger.valueOf(plan.income() - plan.unallocated()), currency)
+                + ") in both sections for " + period + " only. Buckets, purchases, history and other months stay unchanged.";
+        editor = new AlertDialog.Builder(this).setTitle("Reset " + period + "?")
+                .setMessage(message).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Reset plan", null).show();
+        AlertDialog dialog = editor;
+        dialog.getButton(-1).setOnClickListener(v -> persist(dialog, () -> ledger.resetPlan(selected), false));
     }
 
     private void showMessage(int message, Runnable action) {
@@ -349,7 +390,7 @@ public class MainActivity extends Activity {
         LinearLayout card = (LinearLayout) getLayoutInflater().inflate(R.layout.bucket, cards, false);
         ((TextView) card.findViewById(R.id.name)).setText(bucket.name);
         TextView total = card.findViewById(R.id.total);
-        boolean planned = planFrom != null && !month.isBefore(planFrom);
+        boolean planned = budgeting && plan != null;
         total.setText(planned ? balance(bucket.remaining()) : Money.format(bucket.total, currency));
         if (planned) {
             if (bucket.remaining().signum() < 0) total.setTextColor(0xffb42318);
@@ -616,8 +657,8 @@ public class MainActivity extends Activity {
         EditText name = field(form, R.string.bucket_hint);
         Spinner section = spinner(SECTIONS, sectionKey.equals(Ledger.OPTIONAL) ? 0 : 1);
         form.addView(section);
-        EditText target = income == null ? null : allocationField(form, "Monthly target · "
-                + Money.format(MonthView.unallocated(income, all), currency) + " available", R.string.target);
+        EditText target = !budgeting || plan == null ? null : allocationField(form, "Monthly target · "
+                + Money.format(BigInteger.valueOf(plan.unallocated()), currency) + " available", R.string.target);
         AlertDialog dialog = showForm(getString(R.string.create_bucket), form, R.string.create);
         dialog.getButton(-1).setOnClickListener(v -> {
             String value = name.getText().toString().trim();
@@ -629,7 +670,7 @@ public class MainActivity extends Activity {
             Long amount;
             try {
                 amount = target == null ? null : Money.allocation(target.getText().toString());
-                if (amount != null && BigInteger.valueOf(amount).compareTo(MonthView.unallocated(income, all)) > 0)
+                if (amount != null && BigInteger.valueOf(amount).compareTo(BigInteger.valueOf(plan.unallocated())) > 0)
                     throw new IllegalArgumentException("Target exceeds unallocated income.");
             } catch (IllegalArgumentException e) {
                 target.requestFocus();
@@ -638,7 +679,7 @@ public class MainActivity extends Activity {
             }
             full = 0;
             sectionKey = key;
-            YearMonth from = income == null ? null : YearMonth.now();
+            YearMonth from = month;
             persist(dialog, () -> ledger.createBucket(value, key, amount, from), true);
         });
     }
