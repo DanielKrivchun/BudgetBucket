@@ -14,7 +14,7 @@ import static org.hamcrest.Matchers.*;
 // Run on a fresh, English-language emulator. Only synthetic expenses are added.
 @RunWith(AndroidJUnit4.class)
 public class TrackingTest {
-    private void tap(String text) { onView(withText(text)).perform(click()); }
+    private void tap(String text) { onView(allOf(withText(text), isDisplayed())).perform(click()); }
     private void entry(String hint, String value) {
         onView(withHint(hint)).perform(replaceText(value), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
     }
@@ -34,6 +34,13 @@ public class TrackingTest {
             tap("Groceries · Non-discretionary");
             tap("Continue");
             visible("Restaurants");
+            onView(withContentDescription("Add expense to Restaurants")).perform(click());
+            visible("7");
+            onView(withContentDescription("Collapse Restaurants")).perform(click());
+            onView(withText("7")).check(doesNotExist());
+            tap("Restaurants");
+            visible("No purchases this month");
+            onView(withContentDescription("Collapse Restaurants")).perform(click());
             tap("Settings");
             choose("CAD", "EUR");
             tap("Save");
@@ -43,8 +50,10 @@ public class TrackingTest {
             choose("EUR", "CAD");
             tap("Save");
             onView(withId(R.id.global)).perform(click());
-            entry("Amount (CAD)", "18.50");
-            choose("Choose bucket", "Restaurants · discretionary");
+            for (String digit : new String[]{"1", "8", ".", "5", "0"}) tap(digit);
+            tap("Choose bucket");
+            entry("Search buckets", "rest");
+            tap("Restaurants · discretionary");
             tap("Save");
             visible("$18.50 spent");
             onView(withId(R.id.undo)).perform(click());
@@ -53,18 +62,19 @@ public class TrackingTest {
             onView(withContentDescription("Add expense to Groceries")).check(doesNotExist());
             tap("Non-discretionary");
             onView(withContentDescription("Add expense to Groceries")).perform(click());
-            entry("Amount (CAD)", "100");
+            tap("1"); tap("0"); tap("0");
+            tap("Details");
             entry("Name (optional)", "Market");
+            tap("Done");
             tap("Split");
-            onView(allOf(withHint("Portion amount"), hasSibling(withHint("Amount (CAD)"))))
-                    .perform(replaceText("70"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
-            choose("Choose bucket", "Restaurants · discretionary");
-            onView(allOf(withHint("Portion amount"), not(hasSibling(withHint("Amount (CAD)")))))
-                    .perform(replaceText("29.99"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
-            tap("Save");
-            visible("Split");
-            onView(allOf(withHint("Portion amount"), not(hasSibling(withHint("Amount (CAD)")))))
-                    .perform(replaceText("30"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            onView(withContentDescription("Portion 1")).perform(replaceText("70"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            tap("Choose bucket");
+            tap("Restaurants · discretionary");
+            onView(withContentDescription("Portion 2")).perform(replaceText("29.99"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            tap("Apply split");
+            visible("Portions must add up to the purchase.");
+            onView(withContentDescription("Portion 2")).perform(replaceText("30"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            tap("Apply split");
             tap("Save");
             visible("$70.00 spent");
             tap("Discretionary");
@@ -80,7 +90,10 @@ public class TrackingTest {
             onView(withId(R.id.note)).perform(click());
             tap("Edit");
             androidx.test.espresso.Espresso.closeSoftKeyboard();
-            choose("Restaurants · discretionary", "Culture · discretionary");
+            tap("2 buckets · Edit split");
+            tap("Restaurants · discretionary");
+            tap("Culture · discretionary");
+            tap("Apply split");
             tap("Save");
             visible("No matches");
             tap("Clear");

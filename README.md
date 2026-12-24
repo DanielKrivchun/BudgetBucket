@@ -20,8 +20,10 @@ Tap **+** beside the bucket, enter a positive amount with at most two decimal
 places, optionally add a note, then tap **Save**.
 
 Tap a bucket to preview five purchases or open its full monthly history.
-Use the global **+** for amount-first entry. **Split** adds another bucket;
-enter each portion, including the first, so they add up to the total. Tap a
+The **−** collapses either history or the inline keypad. Use **Details** to
+change the date or enter a name or note. Use **Add expense** for amount-first
+entry and search for a bucket. **Split** adds another bucket;
+enter each portion, including the first, then **Apply split** and **Save**. Tap a
 purchase in a bucket or Activity to edit it or confirm removal.
 
 ## Device tests

@@ -35,20 +35,30 @@ function Tap-Control($label) {
 }
 
 function Submit-Expense($amount, $note) {
+    if ($script:nodes.Where({ $_.'content-desc' -eq 'Collapse Coffee' })) {
+        Tap-Control 'Collapse Coffee'
+        Read-Screen
+    }
     Tap-Control 'Add expense to Coffee'
+    Read-Screen
+    Tap-Control 'Amount (CAD)'
     Invoke-Device shell input text $amount
     if ($note) {
+        Tap-Control 'Details'
         Read-Screen
-        if (!$script:nodes.Where({ $_.text -eq 'Note (optional)' })) {
-            Invoke-Device shell input keyevent KEYCODE_BACK
-            Read-Screen
-        }
         Tap-Control 'Note (optional)'
         Invoke-Device shell input text $note
+        Invoke-Device shell input keyevent KEYCODE_BACK
+        Read-Screen
+        Tap-Control 'Done'
     }
     Read-Screen
     Tap-Control 'Save'
     Read-Screen
+    if ($script:nodes.Where({ $_.'content-desc' -eq 'Add expense to Coffee' })) {
+        Tap-Control 'Coffee'
+        Read-Screen
+    }
 }
 
 function Assert-Restart {
@@ -76,10 +86,8 @@ Invoke-Device shell input text Coffee
 Read-Screen
 Tap-Control 'Create'
 Read-Screen
-Tap-Control 'Coffee'
-Read-Screen
 Submit-Expense '18.50' 'Latte'
-if ($screen -notmatch '\|Coffee\|\$18\.50\|\+\|[^|]+:\d{2}[^|]*\|\$18\.50\|Latte') {
+if ($screen -notmatch '\|Coffee\|\$18\.50\|[^|]+\|[^|]+:\d{2}[^|]*\|\$18\.50\|Latte') {
     throw "Unexpected purchase: $screen"
 }
 Assert-Restart
@@ -90,7 +98,10 @@ foreach ($total in '18.51', '18.52', '18.53') {
 $expected = $screen
 foreach ($invalid in '0', '1.234', '-5') {
     Submit-Expense $invalid
-    Tap-Control 'Cancel'
+    if ($screen -notlike '*Enter an amount*') { throw "Missing validation: $screen" }
+    Tap-Control 'Collapse Coffee'
+    Read-Screen
+    Tap-Control 'Coffee'
     Read-Screen
     if ($screen -cne $expected) { throw "Invalid input changed purchases: $screen" }
 }

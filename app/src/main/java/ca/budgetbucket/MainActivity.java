@@ -1,33 +1,29 @@
 package ca.budgetbucket;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.database.sqlite.SQLiteException;
 import android.os.Bundle;
-import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
-import java.util.ArrayList;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import java.math.BigInteger;
 import java.text.DateFormat;
-import java.util.Date;
 import java.time.YearMonth;
-import java.time.LocalDate;
-import java.time.ZonedDateTime;
-import android.app.DatePickerDialog;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import android.view.Gravity;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import static ca.budgetbucket.BucketStyle.*;
 
 public class MainActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -37,7 +33,11 @@ public class MainActivity extends Activity {
     private String search = "";
     private long filterBucket;
     private YearMonth filterMonth;
-    private long expanded;
+    private LinearLayout openCard;
+    private View panel;
+    private ExpenseEntry entry;
+    private ValueAnimator unfolding;
+    private boolean saving;
     private long full;
     private YearMonth month = YearMonth.now();
     private String sectionKey = Ledger.OPTIONAL;
@@ -56,12 +56,12 @@ public class MainActivity extends Activity {
         findViewById(R.id.create).setOnClickListener(v -> createBucket());
         findViewById(R.id.settings).setOnClickListener(v -> settings());
         LinearLayout nav = findViewById(R.id.navigation);
-        nav.addView(action("Buckets", () -> { activity = false; full = 0; render(); }), 0,
+        nav.addView(action(getString(R.string.buckets), () -> { activity = false; full = 0; render(); }), 0,
                 new LinearLayout.LayoutParams(0, -2, 1));
         stretch(nav, action("Activity", () -> { activity = true; render(); }));
         findViewById(R.id.global).setOnClickListener(v -> {
             if (all.isEmpty()) createBucket();
-            else purchase(null);
+            else if (entry == null) purchase(null, null, null);
         });
         IO.execute(this::load);
     }
@@ -96,6 +96,12 @@ public class MainActivity extends Activity {
     private Button action(String label, Runnable click) {
         Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
         b.setAllCaps(false);
+        b.setTextColor(BLUE);
+        b.setPadding(dp(this, 5), 0, dp(this, 5), 0);
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
+        b.setMinHeight(dp(this, 48));
+        weight(b, 550);
         b.setText(label);
         b.setOnClickListener(v -> click.run());
         return b;
@@ -116,45 +122,68 @@ public class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(size);
-        view.setTextColor(0xff172f29);
+        view.setTextColor(INK);
         view.setGravity(Gravity.CENTER);
         return view;
     }
 
     private void render() {
+        collapse();
+        LinearLayout filters = findViewById(R.id.filters);
+        filters.removeAllViews();
         LinearLayout controls = findViewById(R.id.controls);
         controls.removeAllViews();
         cards.removeAllViews();
-        ((TextView) findViewById(R.id.heading)).setText(activity ? "Activity" : "Buckets");
+        ((TextView) findViewById(R.id.heading)).setText(activity ? "Activity" : "Budget Bucket");
         findViewById(R.id.create).setVisibility(activity ? View.GONE : View.VISIBLE);
         if (activity) {
-            activityControls(controls);
+            activityControls(filters);
             return;
         }
         LinearLayout dates = line(controls);
         Button previous = action("‹", () -> { month = month.minusMonths(1); render(); });
         previous.setContentDescription("Previous month");
-        dates.addView(previous);
-        stretch(dates, label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 18));
+        previous.setTextColor(0xffffffff);
+        previous.setTextSize(26);
+        dates.addView(previous, dp(this, 48), -2);
+        TextView period = label(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), 16);
+        period.setTextColor(0xffffffff);
+        stretch(dates, period);
         Button next = action("›", () -> { month = month.plusMonths(1); render(); });
         next.setContentDescription("Next month");
-        dates.addView(next);
+        next.setTextColor(0xffffffff);
+        next.setTextSize(26);
+        dates.addView(next, dp(this, 48), -2);
         LinearLayout tabs = line(controls);
         for (String key : new String[]{Ledger.OPTIONAL, Ledger.ESSENTIAL}) {
             Button tab = action(key.equals(Ledger.OPTIONAL) ? SECTIONS[0] : SECTIONS[1],
-                    () -> { sectionKey = key; full = expanded = 0; render(); });
+                    () -> { sectionKey = key; full = 0; render(); });
             tab.setSelected(sectionKey.equals(key));
-            if (tab.isSelected()) tab.setBackgroundColor(0xffccebdd);
+            tab.setTextSize(14);
+            tab.setTextColor(tab.isSelected() ? 0xffffffff : 0xffdce6ff);
+            if (tab.isSelected()) {
+                tab.setBackground(rounded(this, 0x30ffffff, 12));
+                weight(tab, 660);
+            }
             stretch(tabs, tab);
         }
         MonthView view = new MonthView(all, month, sectionKey, ZoneId.systemDefault());
         if (full != 0) {
-            controls.addView(action("‹ All buckets", () -> { full = 0; render(); }));
+            filters.addView(action("‹ All buckets", () -> { full = 0; render(); }));
             for (Ledger.Bucket bucket : view.buckets) if (bucket.id == full) renderBucket(bucket);
             return;
         }
-        controls.addView(label(Money.format(view.spent, currency) + " spent", 24));
-        controls.addView(label("All buckets · " + Money.format(view.overall, currency), 14));
+        TextView spent = label(Money.format(view.spent, currency) + " spent", 34);
+        spent.setGravity(Gravity.START);
+        spent.setPadding(0, dp(this, 12), 0, dp(this, 4));
+        spent.setTextColor(0xffffffff);
+        spent.setLetterSpacing(-0.035f);
+        weight(spent, 710);
+        controls.addView(spent);
+        TextView overall = label("All buckets · " + Money.format(view.overall, currency), 14);
+        overall.setGravity(Gravity.START);
+        overall.setTextColor(0xffe4ecff);
+        controls.addView(overall);
         if (view.buckets.isEmpty()) showMessage(R.string.empty, () -> createBucket());
         for (Ledger.Bucket bucket : view.buckets) renderBucket(bucket);
     }
@@ -217,27 +246,104 @@ public class MainActivity extends Activity {
         LinearLayout card = (LinearLayout) getLayoutInflater().inflate(R.layout.bucket, cards, false);
         ((TextView) card.findViewById(R.id.name)).setText(bucket.name);
         ((TextView) card.findViewById(R.id.total)).setText(Money.format(bucket.total, currency));
-        Button add = card.findViewById(R.id.add);
-        add.setContentDescription(getString(R.string.add_expense, bucket.name));
-        add.setOnClickListener(v -> purchase(bucket));
+        weight(card.findViewById(R.id.name), 510);
+        weight(card.findViewById(R.id.total), 650);
+        ((ImageView) card.findViewById(R.id.icon)).setImageResource(icon(bucket.name));
+        setOpen(card, false);
+        card.findViewById(R.id.add).setOnClickListener(v -> {
+            if (openCard == card) collapse();
+            else purchase(bucket, null, card);
+        });
         cards.addView(card);
-        if (full == 0) {
-            card.getChildAt(0).setOnClickListener(v -> {
-                expanded = expanded == bucket.id ? 0 : bucket.id;
-                render();
-            });
-            if (expanded != bucket.id) return;
+        if (full != 0) {
+            historyRows(card, bucket);
+            return;
         }
-        if (bucket.expenses.isEmpty()) card.addView(label("No purchases this month", 15));
+        card.getChildAt(0).setOnClickListener(v -> {
+            if (openCard == card) { collapse(); return; }
+            collapse();
+            LinearLayout preview = new LinearLayout(this);
+            preview.setOrientation(LinearLayout.VERTICAL);
+            preview.setPadding(dp(this, 12), 0, dp(this, 12), dp(this, 8));
+            historyRows(preview, bucket);
+            preview.addView(action("Add expense", () -> purchase(bucket, null, card)));
+            open(card, preview);
+        });
+    }
+
+    private void historyRows(LinearLayout parent, Ledger.Bucket bucket) {
+        if (bucket.expenses.isEmpty()) parent.addView(label("No purchases this month", 15));
         int count = full == 0 ? Math.min(5, bucket.expenses.size()) : bucket.expenses.size();
         for (int i = 0; i < count; i++) {
             Ledger.Expense expense = bucket.expenses.get(i);
-            expenseRow(card, expense, expense.name().isEmpty() ? expense.note() : expense.name());
+            expenseRow(parent, expense, expense.name().isEmpty() ? expense.note() : expense.name());
         }
-        if (full == 0) card.addView(action("View all (" + bucket.expenses.size() + ")", () -> {
+        if (full == 0) parent.addView(action("View all (" + bucket.expenses.size() + ")", () -> {
             full = bucket.id;
             render();
         }));
+    }
+
+    private void setOpen(LinearLayout card, boolean open) {
+        TextView name = card.findViewById(R.id.name);
+        Button add = card.findViewById(R.id.add);
+        add.setContentDescription(open ? "Collapse " + name.getText() : getString(R.string.add_expense, name.getText()));
+        add.setText(open ? "−" : "+");
+        add.setTextColor(open ? 0xffffffff : BLUE);
+        add.setBackground(toggle(this, open));
+        card.setBackground(open ? rounded(this, 0xfff2f6ff, 14) : null);
+    }
+
+    private void collapse() {
+        if (panel == null) return;
+        if (unfolding != null) unfolding.cancel();
+        getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(panel.getWindowToken(), 0);
+        ((ViewGroup) panel.getParent()).removeView(panel);
+        if (openCard != null) setOpen(openCard, false);
+        panel = openCard = entry = null;
+        unfolding = null;
+        findViewById(R.id.navigation).setVisibility(View.VISIBLE);
+        findViewById(R.id.filters).setVisibility(View.VISIBLE);
+    }
+
+    private void open(LinearLayout card, View content) {
+        openCard = card;
+        panel = content;
+        if (card != null) setOpen(card, true);
+        if (entry != null) {
+            findViewById(R.id.navigation).setVisibility(View.GONE);
+            if (activity) findViewById(R.id.filters).setVisibility(View.GONE);
+        }
+        LinearLayout host = card == null ? cards : card;
+        host.addView(content, card == null ? 0 : 2, new LinearLayout.LayoutParams(-1, 0));
+        ScrollView scroll = findViewById(R.id.scroll);
+        int start = scroll.getScrollY();
+        content.post(() -> {
+            if (panel != content) return;
+            content.measure(View.MeasureSpec.makeMeasureSpec(host.getWidth() - host.getPaddingLeft()
+                    - host.getPaddingRight(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+            int height = content.getMeasuredHeight();
+            int target = scrollTarget(height, start);
+            unfolding = ValueAnimator.ofFloat(0, 1);
+            unfolding.setDuration(270);
+            unfolding.setInterpolator(new DecelerateInterpolator());
+            unfolding.addUpdateListener(animation -> {
+                float progress = (float) animation.getAnimatedValue();
+                ViewGroup.LayoutParams params = content.getLayoutParams();
+                params.height = progress >= 1 ? -2 : Math.round(height * progress);
+                content.setLayoutParams(params);
+                scroll.scrollTo(0, start + Math.round((target - start) * progress));
+            });
+            unfolding.start();
+        });
+    }
+
+    private int scrollTarget(int height, int start) {
+        ScrollView scroll = findViewById(R.id.scroll);
+        int top = cards.getTop() + (openCard == null ? 0 : openCard.getTop());
+        int row = openCard == null ? 0 : openCard.getChildAt(0).getHeight();
+        return Math.max(0, Math.min(top, Math.max(start, top + row + height - scroll.getHeight())));
     }
 
     private void expenseRow(LinearLayout parent, Ledger.Expense expense, String description) {
@@ -299,6 +405,7 @@ public class MainActivity extends Activity {
     }
 
     private void results() {
+        collapse();
         cards.removeAllViews();
         BigInteger total = BigInteger.ZERO;
         int count = 0;
@@ -322,7 +429,7 @@ public class MainActivity extends Activity {
                         + "\n" + expense.name() + "\n" + expense.note())
                 .setNeutralButton("Remove", (d, i) -> confirmRemove(expense.id()))
                 .setNegativeButton("Close", null)
-                .setPositiveButton("Edit", (d, i) -> purchase(item.portions().get(0).bucket(), expense)).show();
+                .setPositiveButton("Edit", (d, i) -> purchase(null, item, null)).show();
     }
 
     private void confirmRemove(long id) {
@@ -336,6 +443,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (entry != null) { entry.goBack(); return; }
+        if (panel != null) { collapse(); return; }
         if (activity) {
             activity = false;
             render();
@@ -388,7 +497,7 @@ public class MainActivity extends Activity {
                 return;
             }
             String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
-            full = expanded = 0;
+            full = 0;
             sectionKey = key;
             persist(dialog, () -> ledger.createBucket(value, key), true);
         });
@@ -406,104 +515,41 @@ public class MainActivity extends Activity {
         return spinner(names, index);
     }
 
-    private record ShareField(Spinner bucket, EditText input) {}
+    private void purchase(Ledger.Bucket selected, History.Item edit, LinearLayout card) {
+        collapse();
+        entry = new ExpenseEntry(this, all, currency, selected, edit, new ExpenseEntry.Listener() {
+            public void cancel() { collapse(); }
 
-    private EditText shareAmount(LinearLayout parent, long cents) {
-        EditText input = field(parent, R.string.amount_hint);
-        input.setHint("Portion amount");
-        input.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        if (cents > 0) input.setText(java.math.BigDecimal.valueOf(cents, 2).toPlainString());
-        return input;
-    }
+            public void reveal() {
+                if (entry == null || unfolding == null || unfolding.isRunning()) return;
+                ScrollView scroll = findViewById(R.id.scroll);
+                scroll.scrollTo(0, scrollTarget(entry.getHeight(), scroll.getScrollY()));
+            }
 
-    private void addShare(LinearLayout parent, List<ShareField> fields, List<Ledger.Bucket> choices,
-                          Portion part) {
-        LinearLayout group = new LinearLayout(this);
-        group.setOrientation(LinearLayout.VERTICAL);
-        parent.addView(group);
-        Spinner bucket = bucketPicker(choices, part == null ? 0 : part.bucket().id, "Choose bucket");
-        group.addView(bucket);
-        EditText amount = shareAmount(group, part == null ? 0 : part.cents());
-        ShareField share = new ShareField(bucket, amount);
-        fields.add(share);
-        group.addView(action("Remove portion", () -> {
-            fields.remove(share);
-            parent.removeView(group);
-            if (fields.size() == 1) fields.get(0).input().setVisibility(View.GONE);
-        }));
-        fields.get(0).input().setVisibility(View.VISIBLE);
-        if (part == null) amount.requestFocus();
-    }
-
-    private void purchase(Ledger.Bucket selected) {
-        purchase(selected, null);
-    }
-
-    private void purchase(Ledger.Bucket selected, Ledger.Expense existing) {
-        List<Ledger.Bucket> choices = all;
-        LinearLayout form = form();
-        EditText amount = field(form, R.string.amount_hint);
-        amount.setHint("Amount (" + currency + ")");
-        amount.setRawInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        Spinner picker = bucketPicker(choices, selected == null ? 0 : selected.id, "Choose bucket");
-        form.addView(picker);
-        List<Portion> previous = existing == null ? java.util.Collections.emptyList()
-                : history.byId.get(existing.id()).portions();
-        List<ShareField> shares = new ArrayList<>();
-        EditText first = shareAmount(form, previous.size() > 1 ? previous.get(0).cents() : 0);
-        first.setVisibility(View.GONE);
-        shares.add(new ShareField(picker, first));
-        LinearLayout parts = new LinearLayout(this);
-        parts.setOrientation(LinearLayout.VERTICAL);
-        form.addView(parts);
-        for (int i = 1; i < previous.size(); i++) addShare(parts, shares, choices, previous.get(i));
-        form.addView(action("Split", () -> addShare(parts, shares, choices, null)));
-        EditText name = field(form, R.string.name_hint);
-        EditText note = field(form, R.string.note_hint);
-        ZonedDateTime original = existing == null ? ZonedDateTime.now()
-                : java.time.Instant.ofEpochMilli(existing.timestamp()).atZone(ZoneId.systemDefault());
-        if (existing != null) {
-            amount.setText(java.math.BigDecimal.valueOf(existing.cents(), 2).toPlainString());
-            name.setText(existing.name());
-            note.setText(existing.note());
-        }
-        LocalDate[] date = {original.toLocalDate()};
-        Button change = new Button(this);
-        change.setText(date[0].toString());
-        change.setOnClickListener(v -> new DatePickerDialog(this, (d, y, m, day) -> {
-            date[0] = LocalDate.of(y, m + 1, day);
-            change.setText(date[0].toString());
-        }, date[0].getYear(), date[0].getMonthValue() - 1, date[0].getDayOfMonth()).show());
-        form.addView(change);
-        String title = selected == null ? getString(R.string.global) : getString(R.string.add_expense, selected.name);
-        AlertDialog dialog = showForm(existing == null ? title : "Edit purchase", form, R.string.save);
-        dialog.getButton(-1).setOnClickListener(v -> {
-            try {
-                long cents = Money.cents(amount.getText().toString());
-                List<Portion> portions = new ArrayList<>();
-                for (ShareField share : shares) {
-                    int index = share.bucket().getSelectedItemPosition() - 1;
-                    if (index < 0) {
-                        share.bucket().performClick();
-                        return;
+            public void save(List<Portion> parts, Ledger.Expense expense) {
+                if (saving) return;
+                saving = true;
+                IO.execute(() -> {
+                    try {
+                        long id = ledger.recordExpense(parts, expense);
+                        runOnUiThread(() -> {
+                            if (isDestroyed()) return;
+                            collapse();
+                            if (edit == null) offerUndo(id);
+                            else findViewById(R.id.undo).setVisibility(View.GONE);
+                            saving = false;
+                        });
+                        load();
+                    } catch (SQLiteException e) {
+                        runOnUiThread(() -> {
+                            saving = false;
+                            Toast.makeText(MainActivity.this, R.string.save_error, Toast.LENGTH_LONG).show();
+                        });
                     }
-                    long value = shares.size() == 1 ? cents : Money.cents(share.input().getText().toString());
-                    portions.add(new Portion(choices.get(index), value));
-                }
-                Portion.validate(portions, cents);
-                long time = (existing == null ? ZonedDateTime.now() : original).with(date[0]).toInstant().toEpochMilli();
-                Ledger.Expense expense = new Ledger.Expense(existing == null ? 0 : existing.id(), cents, time,
-                        note.getText().toString().trim(), name.getText().toString().trim());
-                persist(dialog, () -> {
-                    long id = ledger.recordExpense(portions, expense);
-                    if (existing == null) runOnUiThread(() -> offerUndo(id));
-                    else runOnUiThread(() -> findViewById(R.id.undo).setVisibility(View.GONE));
-                }, false);
-            } catch (IllegalArgumentException e) {
-                amount.setError(e.getMessage());
-                amount.requestFocus();
+                });
             }
         });
+        open(card, entry);
     }
 
     private void offerUndo(long id) {

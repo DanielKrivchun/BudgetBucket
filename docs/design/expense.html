@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Budget Bucket · Expense entry</title>
+<style>
+@font-face{font-family:Inter;src:url(inter-latin-wght-normal.woff2);font-weight:100 900}
+*{box-sizing:border-box}
+:root{--blue:#315cce;--muted:#626e84;--line:#e7ebf2}
+body{margin:0;background:#edf0f6;color:#152039;font:15px Inter,system-ui;display:grid;place-items:center;min-height:100dvh}
+main{position:relative;background:white;width:min(100%,414px);height:min(850px,96dvh);display:flex;flex-direction:column;overflow:hidden;border-radius:26px;box-shadow:0 20px 70px #1b32551a}
+button,input,textarea{font:inherit;color:inherit;border:none;background:none;min-width:0}
+button{cursor:pointer;font-weight:550;min-height:44px;padding:0 8px;touch-action:manipulation}
+button:disabled{opacity:.6;cursor:default}
+button:hover{background:#eef3ff;color:var(--blue)}
+button:active{transform:scale(.97)}
+header{background:var(--blue);color:white;padding:22px 22px 24px}
+.flex,h1,.row,.choose,.portion,.top{display:flex;align-items:center;gap:10px}
+h1{font-size:19px;font-weight:630;letter-spacing:-.6px;margin:0 0 23px}
+h1 button{color:white;margin-left:auto;font-size:13px;min-height:32px}
+strong{display:block;font-size:clamp(38px,12vw,52px);letter-spacing:-.055em;font-weight:710;margin:5px 0}
+#list{overflow:auto;flex:1;padding:0 18px}
+.row{border-bottom:1px solid var(--line);gap:4px}
+.info{display:flex;align-items:center;gap:10px;text-align:left;padding:14px 0;flex:1;letter-spacing:-.35px}
+.icon{width:48px;flex:none}
+.balance{margin-left:auto;text-align:right;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+small{display:block;color:var(--muted);font-size:12px;font-weight:420;margin-top:4px;letter-spacing:0}
+.add{width:48px;min-height:48px;padding:0;color:var(--blue);font-size:19px;font-weight:450;background:radial-gradient(circle,#eaf0ff 15px,transparent 16px)}
+.add:hover{background:radial-gradient(circle,#dbe6ff 15px,transparent 16px)}
+.add[aria-expanded=true]{background:radial-gradient(circle,var(--blue) 15px,transparent 16px);color:white}
+footer{order:2;padding:14px 20px 20px;border-top:1px solid var(--line)}
+.primary{width:100%;background:var(--blue);color:white;border-radius:14px;min-height:52px;font-size:16px;font-weight:600}
+.primary:hover{background:#264ab0;color:white}
+.primary:disabled{background:#e4eafa;color:#607099;cursor:default}
+[hidden]{display:none!important}
+#home.expanded{overflow:auto;overflow-anchor:none}
+#home.expanded #list{flex:none;overflow:visible}
+#home.expanded footer,#home.expanded #toast{display:none}
+.row.active{background:#f0f5ff;margin:0 -8px;padding:0 8px;border-radius:16px 16px 0 0;border-color:#dbe5fb}
+#sheet{margin:0 -8px;display:flow-root}
+#sheet.opening{overflow:clip}
+.panel{margin-bottom:10px;padding:6px 14px 14px;border:1px solid #dbe5fb;border-top:0;border-radius:0 0 16px 16px;background:linear-gradient(#f0f5ff,white 42%)}
+#list>#sheet:first-child .panel{margin-top:10px;border-radius:16px;border-top:1px solid #dbe5fb}
+.active+#sheet #amount{padding:4px 0 12px}
+.top{justify-content:space-between;min-height:38px}
+.top button.cancel{width:auto;font-size:14px;color:var(--blue);border-radius:8px}
+h2{font-size:18px;letter-spacing:-.5px;font-weight:620;margin:0}
+.top button{width:44px;font-size:23px;font-weight:400;border-radius:50%}
+#amount{font-size:clamp(32px,10vw,46px);text-align:center;letter-spacing:-.045em;font-weight:660;padding:18px 0 22px;overflow-wrap:anywhere}
+.choose{width:100%;text-align:left;padding:9px 4px;border-bottom:1px solid var(--line)}
+.choose .icon{width:37px}
+.choose:after{content:"›";font-size:22px;margin-left:auto;color:var(--muted)}
+.actions{justify-content:space-between;color:var(--blue);font-size:14px}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:8px 0 14px}
+#pad button{background:#f3f5fa;border-radius:13px;font-size:23px;font-weight:490;height:clamp(44px,6.7dvh,58px)}
+#pad button:disabled{opacity:.6;cursor:default}
+button:hover{background:#e1e8fb}
+label{display:block;font-size:13px;font-weight:550;margin:16px 0}
+input,textarea{display:block;width:100%;background:#f3f5fa;border-radius:12px;padding:14px;font-size:16px;margin:7px 0;font-weight:420}
+h3{font-size:13px;color:var(--muted);font-weight:550;margin:20px 0 4px}
+.portion{gap:4px;margin:10px 0}
+.portion input{width:30%;padding:12px 6px;text-align:right}
+.portion .choose{flex:1;font-size:14px}
+#toast{background:#152039;color:white;margin:6px 14px;order:1;border-radius:14px;padding:6px 12px 6px 16px;justify-content:space-between;font-size:14px}
+#toast button{color:#b7d1ff}
+p{line-height:1.5;overflow-wrap:anywhere}
+.danger{color:#af2b24}
+@media(max-width:480px){main{height:100dvh;border-radius:0}}
+@media(max-width:370px){#list{padding:0 10px}.info{gap:5px;font-size:14px}.icon{width:38px}.balance{font-size:15px}small{font-size:11px}.panel{padding-inline:12px}}
+@media(max-height:650px){#amount{padding:5px 0;font-size:32px}#pad{gap:4px;margin:4px 0 8px}header{padding:12px 18px}h1{margin-bottom:5px}}
+</style>
+<main>
+<div id="home" style="display:flex;flex-direction:column;height:100%">
+<header><h1><svg width="26" height="26" viewBox="0 0 26 26" fill="white"><circle cx="13" cy="6" r="5"/><path d="M1 10h4q8 11 16 0h4a12 15 0 0 1-24 0"/></svg> Budget Bucket<button id="reset">Reset demo</button></h1>
+<span id="month"></span><strong id="total"></strong><span id="caption"></span></header>
+<div id="list"></div>
+<footer><button class="primary" id="global">＋ Add expense</button></footer>
+<div class="flex" id="toast" hidden><span role="status" id="message"></span><button id="undo">Undo</button></div>
+</div>
+<div id="sheet" role="region" hidden aria-labelledby="title"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const money=c=>'$'+(c/100).toFixed(2);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const month=today().slice(0,7);
+const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const data=[
+  ['Dining out',300,212,'#008477','M12 26h38a19 17 0 0 1-38 0M17 23a14 14 0 0 1 28 0h-4a10 10 0 0 0-20 0Zm7 0a7 7 0 0 1 14 0Z'],
+  ['Shopping',200,149.5,'#e86511','M17 19h28l3 22H14Zm5 0a9 9 0 0 1 18 0h-4a5 5 0 0 0-10 0Z'],
+  ['Coffee',60,35,'#428326','M14 15h26v4h4a9 9 0 0 1 0 18h-6q-2 5-12 5T14 30Zm26 8v10h4a5 5 0 0 0 0-10Z'],
+  ['Games',40,10,'#cf2844','M13 19Q15 13 22 14H40Q47 13 49 19L53 35Q53 46 39 34H23Q9 46 9 35ZM20 20v4h-4v3h4v4h3v-4h4v-3h-4v-4Zm16 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Zm6-5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z']
+];
+data.splice(2,0,['Movies',100,80,'#7040db','M14 16h34v7a3 3 0 0 0 0 6v7H14v-7a3 3 0 0 0 0-6Z']);
+const buckets=data.map(([name,budget,spent,color,path],id)=>({name,budget:budget*100,base:spent*100,color,path,id,uses:[8,4,3,12,1][id]}));
+const records=[];
+let draft,view,returnFocus,anchor,previousScroll;
+function setRowOpen(open){
+ const control=anchor.querySelector('.add');
+ control.textContent=open?'−':'+';
+ control.setAttribute('aria-expanded',open);
+ control.setAttribute('aria-label',(open?'Collapse ':'Add to ')+buckets[control.dataset.add].name);
+ anchor.classList.toggle('active',open);
+}
+function expand(trigger){
+ if(view)closeSheet();
+ returnFocus=trigger;
+ anchor=trigger.closest('.row');
+ previousScroll=$('list').scrollTop;
+ trigger.setAttribute('aria-expanded','true');
+ if(anchor){
+  setRowOpen(true);
+  anchor.after($('sheet'));
+ }else $('list').prepend($('sheet'));
+ $('home').classList.add('expanded');
+ $('sheet').hidden=false;
+}
+let iconSequence=0;
+function icon(b,ratio=1){
+ const clip=++iconSequence;
+ const y=1+50*(1-Math.max(0,ratio));
+ return `<svg class="icon" viewBox="0 0 62 52" aria-hidden="true"><defs><clipPath id="cup${clip}"><path d="M2 8Q0 3 6 3Q31 -1 56 3Q62 3 60 8L52 45Q51 49 47 49Q31 52 15 49Q11 49 10 45Z"/></clipPath></defs>
+ <g clip-path="url(#cup${clip})" fill="${b.color}"><rect width="62" height="52" opacity=".055"/><rect y="${y}" width="62" height="52" opacity=".4"/></g>
+ <path fill="${b.color}" fill-rule="evenodd" d="${b.path}"/>${b.id===2?'<path fill="white" d="m31 19 2 5 5 .4-4 3.4 1 5-4-2.7-4 2.7 1-5-4-3.4 5-.4Z"/>':''}</svg>`;
+}
+function render(){
+ const entries=records.filter(r=>r.date.startsWith(month));
+ for(const b of buckets){
+   b.spent=b.base+entries.reduce((n,r)=>n+(r.parts.find(p=>p.id===b.id)?.cents||0),0);
+ }
+ const left=buckets.reduce((n,b)=>n+b.budget-b.spent,0);
+ $('month').textContent='Discretionary · '+new Date(month+'-01T12:00').toLocaleString('en',{month:'long'});
+ $('total').textContent=money(Math.abs(left));
+ $('caption').textContent=(left<0?'Over':'Left of')+' $700.00';
+ $('list').innerHTML=[...buckets].sort((a,b)=>b.spent-a.spent).map(b=>{
+  const rem=b.budget-b.spent;
+  return `<div class="row"><button class="info" data-history="${b.id}">${icon(b,rem/b.budget)}${b.name}
+  <span class="balance ${rem<0?'danger':''}">${money(Math.abs(rem))} ${rem<0?'over':'left'}<small>${money(b.spent)} of $${b.budget/100} spent</small></span></button>
+  <button class="add" aria-expanded="false" aria-label="Add to ${b.name}" data-add="${b.id}">+</button></div>`;
+ }).join('');
+}
+let frame;
+function finishOpening(){
+ cancelAnimationFrame(frame);
+ $('sheet').classList.remove('opening');
+ $('sheet').style.height='';
+ $('list').style.paddingBottom='';
+}
+function positionPanel(opening){
+ const home=$('home'), sheet=$('sheet');
+ const height=sheet.getBoundingClientRect().height;
+ const start=opening&&anchor?previousScroll:home.scrollTop;
+ const origin=home.getBoundingClientRect().top-home.scrollTop;
+ const top=(anchor||sheet).getBoundingClientRect().top-origin;
+ const bottom=sheet.getBoundingClientRect().bottom-origin-home.clientHeight;
+ const end=Math.min(top,Math.max(start,bottom));
+ if(!opening||matchMedia('(prefers-reduced-motion: reduce)').matches){
+  home.scrollTop=end;
+  return;
+ }
+ // Preserve the old list offset while the fixed footer gives way to the form.
+ $('list').style.paddingBottom=height+'px';
+ sheet.classList.add('opening');
+ const began=performance.now();
+ function tick(now){
+  const t=Math.max(0,Math.min(1,(now-began)/270));
+  const progress=1-(1-t)**3;
+  sheet.style.height=height*progress+'px';
+  home.scrollTop=start+(end-start)*progress;
+  if(t<1)frame=requestAnimationFrame(tick);
+  else finishOpening();
+ }
+ tick(began);
+}
+function show(page,title,body,back='close'){
+ const opening=!view;
+ finishOpening();
+ view=page;
+ const action=back!=='close'?'<button id="back" aria-label="Back">←</button>':
+  anchor?'':'<button id="back" class="cancel">Cancel</button>';
+ $('sheet').innerHTML=`<div class="panel"><div class="top"><h2 id="title" tabindex="-1">${title}</h2>${action}</div>${body}</div>`;
+ // Measure after the amount, picker or split fields have been populated, before paint.
+ queueMicrotask(()=>{if(view===page)positionPanel(opening)});
+ if($('back'))$('back').onclick=back==='close'?closeSheet:back;
+ $('title').focus({preventScroll:true});
+}
+function closeSheet(){
+ if(!view)return;
+ finishOpening();
+ $('sheet').hidden=true;
+ document.querySelector('main').append($('sheet'));
+ $('sheet').replaceChildren();
+ if(anchor)setRowOpen(false);
+ returnFocus.setAttribute('aria-expanded','false');
+ $('home').classList.remove('expanded');
+ $('home').scrollTop=0;
+ $('list').scrollTop=previousScroll;
+ view=null;
+ (returnFocus?.isConnected?returnFocus:$('global')).focus({preventScroll:true});
+}
+function start(id){
+ draft={raw:'',id,date:today(),name:'',note:'',split:null};
+ entry();
+}
+const cents=s=>Math.round(Number(s)*100);
+const valid=s=>/^\d{1,7}(\.\d{0,2})?$/.test(s)&&cents(s)>0;
+function choice(id){
+ const b=buckets[id];return b?icon(b)+b.name:'Choose bucket';
+}
+function entry(){
+ show('entry','Add expense',`<div id="amount" aria-live="polite"></div>
+ <button class="choose" id="choose">${draft.split?draft.split.length+' buckets · Edit split':choice(draft.id)}</button>
+ <div class="flex actions"><button id="details">${draft.name||draft.note||draft.date!==today()?'Edit details':'+ Details'}</button><button id="split">${draft.split?'Remove split':'Split expense'}</button></div>
+ <div id="pad">${[1,2,3,4,5,6,7,8,9,'.',0,'⌫'].map(k=>`<button ${k==='⌫'?'aria-label="Backspace"':''}>${k}</button>`).join('')}</div>
+ <button id="save" class="primary"></button>`);
+ $('pad').onclick=e=>{if(e.target.tagName==='BUTTON')key(e.target.textContent)};
+ $('choose').onclick=()=>draft.split?editSplit():picker(id=>{draft.id=id;entry()},entry);
+ $('details').onclick=details;
+ $('split').onclick=()=>{if(draft.split){draft.id=draft.split[0].id;draft.split=null;entry()}else editSplit()};
+ $('save').onclick=save;
+ refresh();
+}
+function key(k){
+ let raw=draft.raw;
+ if(k==='⌫')raw=raw.slice(0,-1);
+ else if(k==='.'&&!raw)raw='0.';
+ else raw=(raw==='0'&&k!=='.'?'':raw)+k;
+ if(/^\d{0,7}(\.\d{0,2})?$/.test(raw))draft.raw=raw;
+ refresh();
+}
+function refresh(){
+ $('amount').textContent='$'+(draft.raw||'0.00');
+ const mismatch=draft.split&&sum(draft.split)!==cents(draft.raw);
+ $('save').disabled=!valid(draft.raw);
+ $('save').textContent=mismatch?'Adjust split':draft.id==null&&!draft.split?'Choose bucket':'Save expense';
+ $('split').disabled=!draft.split&&!valid(draft.raw);
+}
+function picker(select,back,excluded=[]){
+ show('picker','Choose bucket','<input type="search" id="search" aria-label="Search buckets" placeholder="Search buckets"><div id="choices"></div>',back);
+ const frequency=b=>b.uses+records.filter(r=>r.parts.some(p=>p.id===b.id)).length;
+ const allowed=buckets.filter(b=>!excluded.includes(b.id)).sort((a,b)=>frequency(b)-frequency(a));
+ function filter(){
+  const q=$('search').value.trim().toLowerCase();
+  const matches=allowed.filter(b=>b.name.toLowerCase().includes(q));
+  $('choices').innerHTML=matches.map((b,i)=>`${!q&&i===0?'<h3>Frequently used</h3>':!q&&i===2?'<h3>Other buckets</h3>':''}<button class="choose" data-id="${b.id}">${choice(b.id)}</button>`).join('')||'<p>No matching buckets</p>';
+ }
+ $('search').oninput=filter;
+ $('choices').onclick=e=>{const button=e.target.closest('button');if(button)select(+button.dataset.id)};
+ filter();
+}
+function details(){
+ show('details','Expense details',`<form id="fields"><label>Date<input type="date" id="date" required value="${draft.date}"></label>
+ <label>Name<input id="name" placeholder="e.g. Saturday matinee" value="${escapeText(draft.name)}"></label>
+ <label>Note<textarea id="note" rows="3" placeholder="Optional">${escapeText(draft.note)}</textarea></label>
+ <button class="primary">Done</button></form>`,entry);
+ $('fields').onsubmit=e=>{
+  e.preventDefault();
+  for(const k of ['date','name','note'])draft[k]=$(k).value.trim();
+  entry();
+ };
+}
+const sum=parts=>parts.reduce((n,p)=>n+cents(p.raw||'0'),0);
+function editSplit(){
+ const parts=draft.split?structuredClone(draft.split):[{id:draft.id,raw:''},{id:null,raw:''}];
+ function draw(){
+  show('split','Split '+money(cents(draft.raw)),parts.map((p,i)=>`<div class="portion">
+   <button class="choose" data-pick="${i}">${choice(p.id)}</button>
+   <input aria-label="Portion ${i+1}" inputmode="decimal" data-part="${i}" value="${escapeText(p.raw)}" placeholder="0.00">
+   ${parts.length>2?`<button aria-label="Remove portion ${i+1}" data-remove="${i}">×</button>`:''}</div>`).join('')+
+   `<button id="more" ${parts.length===buckets.length?'hidden':''}>+ Add bucket</button><p id="difference"></p><button class="primary" id="apply">Apply split</button>`,entry);
+  document.querySelectorAll('[data-pick]').forEach(el=>el.onclick=()=>{
+   const i=+el.dataset.pick;
+   picker(id=>{parts[i].id=id;draw()},draw,parts.filter((p,j)=>j!==i).map(p=>p.id));
+  });
+  document.querySelectorAll('[data-part]').forEach(el=>el.oninput=()=>{parts[el.dataset.part].raw=el.value;check()});
+  document.querySelectorAll('[data-remove]').forEach(el=>el.onclick=()=>{parts.splice(+el.dataset.remove,1);draw()});
+  $('more').onclick=()=>{parts.push({id:null,raw:''});draw()};
+  $('apply').onclick=()=>{draft.split=parts;entry()};
+  check();
+ }
+ function check(){
+  const diff=cents(draft.raw)-sum(parts);
+  const invalid=parts.some(p=>p.raw&&!valid(p.raw));
+  $('difference').textContent=invalid?'Use positive amounts with up to two decimals.':diff===0?'Total matched':money(Math.abs(diff))+(diff>0?' left to assign':' over the total');
+  $('apply').disabled=diff!==0||parts.some(p=>p.id==null||!valid(p.raw));
+ }
+ draw();
+}
+function save(){
+ if(!valid(draft.raw))return;
+ if(draft.split&&sum(draft.split)!==cents(draft.raw))return editSplit();
+ if(!draft.split&&draft.id==null)return $('choose').click();
+ const parts=(draft.split||[draft]).map(p=>({id:p.id,cents:cents(p.raw)}));
+ records.push({...draft,parts});
+ closeSheet();render();
+ $('message').textContent=money(cents(draft.raw))+' saved'+(draft.date.startsWith(month)?'':' · '+draft.date);
+ $('toast').hidden=false;
+}
+function history(id){
+ const b=buckets[id];
+ const items=records.filter(r=>r.parts.some(p=>p.id===id)).sort((a,b)=>b.date.localeCompare(a.date));
+ show('history',b.name,`<p>Starting spend this month: ${money(b.base)}</p><h3>Demo purchases · all dates</h3>`+
+ (items.map(r=>`<p>${escapeText(r.name||b.name)} · ${money(r.parts.find(p=>p.id===id).cents)}<small>${r.date} ${r.parts.length>1?'· Split from '+money(cents(r.raw)):''}</small>${escapeText(r.note)}</p>`).join('')||'<p>No new purchases yet.</p>')+
+ '<button class="primary" id="again">Add expense</button>');
+ $('again').onclick=()=>start(id);
+}
+$('list').onclick=e=>{
+ const b=e.target.closest('[data-add],[data-history]');if(!b)return;
+ if(view&&b.closest('.row')===anchor){closeSheet();return}
+ expand(b);
+ if(b.hasAttribute('data-add'))start(+b.dataset.add);else history(+b.dataset.history);
+};
+$('global').onclick=()=>{expand($('global'));start(null)};
+$('undo').onclick=()=>{records.pop();$('toast').hidden=true;render()};
+$('reset').onclick=()=>{closeSheet();records.length=0;$('toast').hidden=true;render()};
+
+document.onkeydown=e=>{
+ if(!view)return;
+ if(e.key==='Escape'){e.preventDefault();if($('back'))$('back').click();else closeSheet();return}
+ if(view!=='entry'||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(/^[0-9.]$/.test(e.key)||e.key==='Backspace'){e.preventDefault();key(e.key==='Backspace'?'⌫':e.key)}
+};
+render();
+</script></html>

@@ -16,7 +16,7 @@ import static androidx.test.espresso.matcher.ViewMatchers.*;
 import static org.hamcrest.Matchers.*;
 
 public class HistoryDeviceTest {
-    private void tap(String text) { onView(withText(text)).perform(click()); }
+    private void tap(String text) { onView(allOf(withText(text), isDisplayed())).perform(click()); }
     private void visible(String text) { onView(withText(text)).check(matches(isDisplayed())); }
 
     void previewEditAndRemove() {
@@ -42,8 +42,9 @@ public class HistoryDeviceTest {
             onView(withText("Book 1")).perform(scrollTo(), click());
             onView(withText(containsString("Receipt"))).check(matches(isDisplayed()));
             tap("Edit");
-            onView(withHint("Amount (CAD)")).perform(replaceText("2.50"),
+            onView(withContentDescription("Amount (CAD)")).perform(replaceText("2.50"),
                     androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            tap("Details");
             onView(withText(now.toString())).perform(scrollTo(), click());
             onView(isAssignableFrom(DatePicker.class)).perform(new ViewAction() {
                 public Matcher<View> getConstraints() { return isAssignableFrom(DatePicker.class); }
@@ -53,6 +54,7 @@ public class HistoryDeviceTest {
                 }
             });
             tap("OK");
+            tap("Done");
             tap("Save");
             visible("$5.00");
             onView(withContentDescription("Previous month")).perform(click());

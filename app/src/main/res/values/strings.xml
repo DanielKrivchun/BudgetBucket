@@ -8,7 +8,7 @@
     <string name="bucket_hint">Bucket name</string>
     <string name="create">Create</string>
     <string name="save">Save</string>
-    <string name="amount_hint">Amount ($)</string>
+    <string name="no_matches">No matching buckets</string>
     <string name="note_hint">Note (optional)</string>
     <string name="empty">Create a bucket like Groceries to start tracking your spending.</string>
     <string name="no_name">Enter a bucket name.</string>

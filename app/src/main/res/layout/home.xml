@@ -1,42 +1,43 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:fitsSystemWindows="true">
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center_vertical">
-    <TextView android:id="@+id/tracking" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-        android:layout_marginStart="22dp"
-        android:text="@string/tracking" android:textColor="#176553"
-        android:letterSpacing="0.12" android:textSize="12sp" android:textStyle="bold" />
-
-        <Button android:id="@+id/settings" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/settings" style="?android:attr/borderlessButtonStyle" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp" android:layout_marginTop="8dp"
-        android:gravity="center_vertical">
-        <TextView android:id="@+id/heading" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:text="@string/buckets" android:textSize="32sp" android:textStyle="bold"
-            android:textColor="#172F29" />
-        <Button android:id="@+id/create" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:background="@drawable/action" android:paddingHorizontal="18dp" android:minHeight="48dp"
-            android:text="@string/new_bucket" android:textAllCaps="false" android:textColor="#FFFFFF" />
-    </LinearLayout>
-
-    <LinearLayout android:id="@+id/controls" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:orientation="vertical"
-        android:paddingHorizontal="18dp" />
-    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:layout_marginTop="16dp" android:clipToPadding="false" android:paddingHorizontal="18dp">
-        <LinearLayout android:id="@+id/cards" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:orientation="vertical" />
+    android:orientation="vertical" android:fitsSystemWindows="true" android:background="#315CCE">
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:background="#FFFFFF">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:background="#315CCE" android:paddingHorizontal="18dp"
+                android:orientation="vertical" android:paddingTop="8dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical">
+                    <TextView android:id="@+id/heading" android:layout_width="0dp" android:layout_weight="1"
+                        android:layout_height="wrap_content" android:textSize="19sp" android:textColor="#FFFFFF"
+                        android:drawableStart="@drawable/brand" android:drawablePadding="9dp" android:textStyle="bold"/>
+                    <Button android:id="@+id/settings" android:layout_width="wrap_content" android:layout_height="48dp"
+                        android:text="@string/settings" android:textColor="#FFFFFF" android:textAllCaps="false"
+                        style="?android:attr/borderlessButtonStyle"/>
+                </LinearLayout>
+                <TextView android:id="@+id/tracking" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:textColor="#E4ECFF" android:textSize="12sp"/>
+                <LinearLayout android:id="@+id/controls" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="14dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/filters" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:paddingHorizontal="16dp" android:orientation="vertical"/>
+            <LinearLayout android:id="@+id/cards" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:paddingHorizontal="14dp" android:orientation="vertical"/>
+            <Button android:id="@+id/create" style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginStart="14dp"
+                android:text="@string/new_bucket" android:textAllCaps="false" android:textColor="#315CCE"/>
+        </LinearLayout>
     </ScrollView>
-    <Button android:id="@+id/undo" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:visibility="gone" android:text="@string/undo" />
-    <LinearLayout android:id="@+id/navigation" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:gravity="center">
-        <Button android:id="@+id/global" android:layout_width="56dp" android:layout_height="48dp"
-            android:background="@drawable/action" android:text="@string/plus" android:textSize="24sp"
-            android:textColor="#FFFFFF" android:contentDescription="@string/global" />
+    <Button android:id="@+id/undo" android:layout_width="match_parent" android:background="#152039"
+        android:layout_height="wrap_content" android:textAllCaps="false" android:textColor="#FFFFFF"
+        android:visibility="gone" android:text="@string/undo"/>
+    <LinearLayout android:id="@+id/navigation" android:layout_width="match_parent" android:background="#FFFFFF"
+        android:layout_height="wrap_content" android:gravity="center" android:padding="10dp">
+        <Button android:id="@+id/global" android:layout_width="wrap_content" android:layout_height="52dp"
+            android:background="@drawable/action" android:paddingHorizontal="16dp" android:text="@string/global"
+            android:textAllCaps="false" android:textSize="15sp" android:textColor="#FFFFFF"/>
     </LinearLayout>
 </LinearLayout>
