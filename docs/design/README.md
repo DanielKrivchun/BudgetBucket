@@ -30,6 +30,10 @@ Animate the panel height, following rows and any necessary scrolling together. D
 
 The [expense-entry prototype](./expense.html) uses five sample buckets for the current month. Entries live only in the tab. Tap a row to review demo purchases, including other dates. Reset demo or reload to start over. This is a focused entry study, not the final navigation or history design.
 
-Check the next iteration against a longer list, long names, quick entry and inline history. Make adding an expense more prominent than creating a bucket.
+## Android implementation
 
-Review the chosen direction across Tracking, Budgeting, expense entry, Activity, Reports and dark mode. Test a clickable prototype before documenting reusable components and changing Android screens.
+Tracking uses the solid cobalt header, bundled Inter, static tinted icons, inline monthly history and the native expense editor. Tracking has no budget denominator: do not drain its icons. The prototype's remaining amounts and variable fills belong to future Budgeting work.
+
+Back from Details or Split discards only that step's unconfirmed changes. Done and Apply split update the draft; Save writes the purchase. While editing, hide Undo for the previous purchase so it cannot discard the draft. Restore it on cancellation. Split feedback shows how much is unassigned or over the purchase total.
+
+Still to explore: Activity and Reports layouts, Budgeting and dark mode.

@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
     private ExpenseEntry entry;
     private ValueAnimator unfolding;
     private boolean saving;
+    private boolean restoreUndo;
     private long full;
     private YearMonth month = YearMonth.now();
     private String sectionKey = Ledger.OPTIONAL;
@@ -304,6 +306,8 @@ public class MainActivity extends Activity {
         panel = openCard = entry = null;
         unfolding = null;
         findViewById(R.id.navigation).setVisibility(View.VISIBLE);
+        if (restoreUndo) findViewById(R.id.undo).setVisibility(View.VISIBLE);
+        restoreUndo = false;
         findViewById(R.id.filters).setVisibility(View.VISIBLE);
     }
 
@@ -313,6 +317,8 @@ public class MainActivity extends Activity {
         if (card != null) setOpen(card, true);
         if (entry != null) {
             findViewById(R.id.navigation).setVisibility(View.GONE);
+            restoreUndo = findViewById(R.id.undo).getVisibility() == View.VISIBLE;
+            findViewById(R.id.undo).setVisibility(View.GONE);
             if (activity) findViewById(R.id.filters).setVisibility(View.GONE);
         }
         LinearLayout host = card == null ? cards : card;
@@ -333,7 +339,16 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams params = content.getLayoutParams();
                 params.height = progress >= 1 ? -2 : Math.round(height * progress);
                 content.setLayoutParams(params);
-                scroll.scrollTo(0, start + Math.round((target - start) * progress));
+                // Scroll only after layout has made this frame's extra height available.
+                // This also handles a one-frame expansion with animations disabled.
+                int y = start + Math.round((target - start) * progress);
+                scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                    public boolean onPreDraw() {
+                        scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (panel == content) scroll.scrollTo(0, y);
+                        return true;
+                    }
+                });
             });
             unfolding.start();
         });

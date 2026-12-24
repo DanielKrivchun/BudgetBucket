@@ -38,7 +38,9 @@ final class ExpenseEntry extends LinearLayout {
     private LocalDate date;
     private final EditText amount, name, note;
     private final TextView error;
-    private final List<Share> shares = new ArrayList<>();
+    private List<Share> shares = new ArrayList<>();
+    private List<Share> beforeSplit;
+    private final TextView difference;
     private Runnable back;
 
     private final class Share {
@@ -47,6 +49,11 @@ final class ExpenseEntry extends LinearLayout {
         Share(Ledger.Bucket bucket, long cents) {
             this.bucket = bucket;
             if (cents > 0) value.setText(decimal(cents));
+            value.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                public void afterTextChanged(Editable text) { updateDifference(); }
+            });
         }
     }
 
@@ -76,6 +83,9 @@ final class ExpenseEntry extends LinearLayout {
         name = input(context.getString(R.string.name_hint), false);
         note = input(context.getString(R.string.note_hint), false);
         error = new TextView(context);
+        difference = new TextView(context);
+        difference.setTextColor(INK);
+        difference.setPadding(0, px(8), 0, px(8));
         error.setTextColor(0xffac2918);
         error.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         if (edit == null) shares.add(new Share(selected, 0));
@@ -178,7 +188,7 @@ final class ExpenseEntry extends LinearLayout {
         amount.setMaxWidth(px(224));
         display.addView(amount, new LayoutParams(-2, -2));
         if (shares.size() == 1) addView(choose(shares.get(0)), new LayoutParams(-1, -2));
-        else addView(button(shares.size() + " buckets · Edit split", this::split), new LayoutParams(-1, -2));
+        else addView(button(shares.size() + " buckets · Edit split", this::beginSplit), new LayoutParams(-1, -2));
         LinearLayout actions = row();
         actions.addView(button("Details", this::details), new LayoutParams(0, -2, 1));
         if (choices.size() > 1) actions.addView(button(shares.size() == 1 ? "Split" : "Remove split", () -> {
@@ -187,14 +197,7 @@ final class ExpenseEntry extends LinearLayout {
                 shares.get(0).value.setText("");
                 keypad();
             } else {
-                try {
-                    Money.cents(amount.getText().toString());
-                } catch (IllegalArgumentException e) {
-                    showError(e.getMessage());
-                    return;
-                }
-                shares.add(new Share(null, 0));
-                split();
+                beginSplit();
             }
         }), new LayoutParams(0, -2, 1));
         for (String keys : new String[]{"123", "456", "789", ".0⌫"}) {
@@ -230,10 +233,19 @@ final class ExpenseEntry extends LinearLayout {
     }
 
     private void details() {
-        screen("Expense details", this::keypad);
-        Button change = button(date.toString(), () -> new DatePickerDialog(getContext(), (d, y, m, day) -> {
+        LocalDate savedDate = date;
+        String savedName = name.getText().toString();
+        String savedNote = note.getText().toString();
+        screen("Expense details", () -> {
+            date = savedDate;
+            name.setText(savedName);
+            note.setText(savedNote);
+            keypad();
+        });
+        Button change = button(date.toString(), null);
+        change.setOnClickListener(v -> new DatePickerDialog(getContext(), (d, y, m, day) -> {
             date = LocalDate.of(y, m + 1, day);
-            details();
+            change.setText(date.toString());
         }, date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth()).show());
         addView(change);
         addView(name);
@@ -288,22 +300,62 @@ final class ExpenseEntry extends LinearLayout {
         query.setText("");
     }
 
+    private void beginSplit() {
+        try {
+            Money.cents(amount.getText().toString());
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+            return;
+        }
+        beforeSplit = shares;
+        shares = new ArrayList<>();
+        for (Share saved : beforeSplit) {
+            Share copy = new Share(saved.bucket, 0);
+            copy.value.setText(saved.value.getText());
+            shares.add(copy);
+        }
+        if (shares.size() == 1) shares.add(new Share(null, 0));
+        split();
+    }
+
+    private void updateDifference() {
+        if (beforeSplit == null) return;
+        error.setVisibility(GONE);
+        try {
+            java.math.BigInteger remainder = java.math.BigInteger.valueOf(Money.cents(amount.getText().toString()));
+            for (Share part : shares) {
+                if (part.value.length() > 0) remainder = remainder.subtract(
+                        java.math.BigInteger.valueOf(Money.cents(part.value.getText().toString())));
+            }
+            difference.setText(remainder.signum() == 0 ? "Total matched" :
+                    Money.format(remainder.abs(), currency) + (remainder.signum() > 0 ? " left to assign" : " over the total"));
+        } catch (IllegalArgumentException e) {
+            difference.setText(e.getMessage());
+        }
+    }
+
     private void split() {
-        screen("Split " + amount.getText() + " " + currency, this::keypad);
+        screen("Split " + amount.getText() + " " + currency, () -> {
+            shares = beforeSplit;
+            beforeSplit = null;
+            keypad();
+        });
         for (Share share : shares) {
             addView(choose(share), new LayoutParams(-1, -2));
             share.value.setContentDescription("Portion " + (shares.indexOf(share) + 1));
             LinearLayout line = row();
             line.addView(share.value, new LayoutParams(0, -2, 1));
-            line.addView(button("Remove", () -> {
+            if (shares.size() > 2) line.addView(button("Remove", () -> {
                 shares.remove(share);
-                if (shares.size() == 1) keypad(); else split();
+                split();
             }));
         }
         if (shares.size() < choices.size()) addView(button("+ Add bucket", () -> {
             shares.add(new Share(null, 0));
             split();
         }));
+        addView(difference);
+        updateDifference();
         addView(error);
         primary("Apply split", () -> submit(true));
     }
@@ -317,7 +369,7 @@ final class ExpenseEntry extends LinearLayout {
                 parts.add(new Portion(share.bucket, shares.size() == 1 ? cents : Money.cents(share.value.getText().toString())));
             }
             Portion.validate(parts, cents);
-            if (applyOnly) { keypad(); return; }
+            if (applyOnly) { beforeSplit = null; keypad(); return; }
             long time = (existing == null ? ZonedDateTime.now() : original).with(date).toInstant().toEpochMilli();
             listener.save(parts, new Ledger.Expense(existing == null ? 0 : existing.id(), cents, time,
                     note.getText().toString().trim(), name.getText().toString().trim()));

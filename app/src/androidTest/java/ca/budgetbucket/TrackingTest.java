@@ -54,6 +54,9 @@ public class TrackingTest {
             tap("Choose bucket");
             entry("Search buckets", "rest");
             tap("Restaurants · discretionary");
+            tap("Split");
+            tap("Back");
+            visible("Restaurants · discretionary");
             tap("Save");
             visible("$18.50 spent");
             onView(withId(R.id.undo)).perform(click());
@@ -64,6 +67,10 @@ public class TrackingTest {
             onView(withContentDescription("Add expense to Groceries")).perform(click());
             tap("1"); tap("0"); tap("0");
             tap("Details");
+            entry("Name (optional)", "Discard this");
+            tap("Back");
+            tap("Details");
+            onView(withHint("Name (optional)")).check(matches(withText("")));
             entry("Name (optional)", "Market");
             tap("Done");
             tap("Split");
@@ -71,6 +78,7 @@ public class TrackingTest {
             tap("Choose bucket");
             tap("Restaurants · discretionary");
             onView(withContentDescription("Portion 2")).perform(replaceText("29.99"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            visible("$0.01 left to assign");
             tap("Apply split");
             visible("Portions must add up to the purchase.");
             onView(withContentDescription("Portion 2")).perform(replaceText("30"), androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
