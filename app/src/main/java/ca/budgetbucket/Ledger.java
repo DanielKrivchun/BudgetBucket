@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import java.math.BigInteger;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,8 +53,15 @@ final class Ledger extends SQLiteOpenHelper {
         }
     }
 
+    private final Clock clock;
+
     Ledger(Context context) {
-        super(context, "ledger.db", null, 5);
+        this(context, "ledger.db", Clock.systemDefaultZone());
+    }
+
+    Ledger(Context context, String database, Clock clock) {
+        super(context, database, null, 6);
+        this.clock = clock;
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -70,6 +79,13 @@ final class Ledger extends SQLiteOpenHelper {
                 "CHECK(cents > 0), PRIMARY KEY(bucket_id, purchase_id))");
         addPlanColumns(db);
         addMode(db);
+        addSchedules(db);
+    }
+
+    private void addSchedules(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE schedules (id INTEGER PRIMARY KEY, bucket_id INTEGER NOT NULL REFERENCES buckets(id), "
+                + "name TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents > 0), start TEXT NOT NULL, "
+                + "frequency TEXT NOT NULL, posted INTEGER NOT NULL DEFAULT 0)");
     }
 
     private void addMode(SQLiteDatabase db) {
@@ -97,6 +113,7 @@ final class Ledger extends SQLiteOpenHelper {
         }
         if (oldVersion < 4) addPlanColumns(db);
         if (oldVersion < 5) addMode(db);
+        if (oldVersion < 6) addSchedules(db);
     }
 
     private void createSettings(SQLiteDatabase db) {
@@ -275,34 +292,115 @@ final class Ledger extends SQLiteOpenHelper {
         return db.insertOrThrow("buckets", null, values);
     }
 
+    record Schedule(long id, Bucket bucket, String name, long cents, LocalDate start, Frequency frequency, long posted) {
+        LocalDate next() { return frequency.date(start, posted); }
+    }
+
+    List<Schedule> schedules() {
+        return schedules(getReadableDatabase());
+    }
+
+    private List<Schedule> schedules(SQLiteDatabase db) {
+        List<Schedule> result = new ArrayList<>();
+        String query = "SELECT s.id, b.id, b.name, b.section, s.name, s.cents, s.start, s.frequency, s.posted "
+                + "FROM schedules s JOIN buckets b ON s.bucket_id=b.id ORDER BY s.id";
+        try (Cursor rows = db.rawQuery(query, null)) {
+            while (rows.moveToNext()) {
+                Bucket bucket = new Bucket(rows.getLong(1), rows.getString(2), rows.getString(3));
+                result.add(new Schedule(rows.getLong(0), bucket, rows.getString(4), rows.getLong(5),
+                        LocalDate.parse(rows.getString(6)), Frequency.valueOf(rows.getString(7)), rows.getLong(8)));
+            }
+        }
+        return result;
+    }
+
+    void stopSchedule(long id) {
+        getWritableDatabase().delete("schedules", "id=?", new String[]{Long.toString(id)});
+    }
+
+    void schedule(long bucketId, String name, long cents, LocalDate start, Frequency frequency) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("INSERT INTO schedules(bucket_id, name, cents, start, frequency) VALUES (?, ?, ?, ?, ?)",
+                    new Object[]{bucketId, name, cents, start.toString(), frequency.name()});
+            postDue(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    @Override public void onOpen(SQLiteDatabase db) {
+        catchUp(db);
+    }
+
+    void catchUp() {
+        catchUp(getWritableDatabase());
+    }
+
+    private void catchUp(SQLiteDatabase db) {
+        db.beginTransaction();
+        try {
+            postDue(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    // Advance the count in the same transaction as the purchases. Edits and
+    // removals to posted purchases must never make an occurrence due again.
+    private void postDue(SQLiteDatabase db) {
+        LocalDate today = LocalDate.now(clock);
+        for (Schedule schedule : schedules(db)) {
+            long posted = schedule.posted();
+            LocalDate due = schedule.next();
+            while (!due.isAfter(today)) {
+                long time = due.atStartOfDay(clock.getZone()).toInstant().toEpochMilli();
+                writeExpense(db, java.util.Collections.singletonList(new Portion(schedule.bucket(), schedule.cents())),
+                        new Expense(0, schedule.cents(), time, "", schedule.name()));
+                due = schedule.frequency().date(schedule.start(), ++posted);
+            }
+            if (posted != schedule.posted()) {
+                db.execSQL("UPDATE schedules SET posted=? WHERE id=?", new Object[]{posted, schedule.id()});
+            }
+        }
+    }
+
     long recordExpense(List<Portion> portions, Expense expense) {
         Portion.validate(portions, expense.cents());
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            android.content.ContentValues values = new android.content.ContentValues();
-            values.put("cents", expense.cents());
-            values.put("purchased_at", expense.timestamp());
-            values.put("name", expense.name());
-            values.put("note", expense.note());
-            long id = expense.id();
-            if (id == 0) {
-                id = db.insertOrThrow("purchases", null, values);
-            } else {
-                String[] args = {Long.toString(id)};
-                if (db.update("purchases", values, "id=?", args) != 1)
-                    throw new android.database.sqlite.SQLiteException("Missing purchase");
-                db.delete("portions", "purchase_id=?", args);
-            }
-            for (Portion part : portions) {
-                db.execSQL("INSERT INTO portions(purchase_id, bucket_id, cents) VALUES (?, ?, ?)",
-                        new Object[]{id, part.bucket().id, part.cents()});
-            }
+            long id = writeExpense(db, portions, expense);
             db.setTransactionSuccessful();
             return id;
         } finally {
             db.endTransaction();
         }
+    }
+
+    private long writeExpense(SQLiteDatabase db, List<Portion> portions, Expense expense) {
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put("cents", expense.cents());
+        values.put("purchased_at", expense.timestamp());
+        values.put("name", expense.name());
+        values.put("note", expense.note());
+        long id = expense.id();
+        if (id == 0) {
+            id = db.insertOrThrow("purchases", null, values);
+        } else {
+            String[] args = {Long.toString(id)};
+            if (db.update("purchases", values, "id=?", args) != 1)
+                throw new android.database.sqlite.SQLiteException("Missing purchase");
+            db.delete("portions", "purchase_id=?", args);
+        }
+        for (Portion part : portions) {
+            db.execSQL("INSERT INTO portions(purchase_id, bucket_id, cents) VALUES (?, ?, ?)",
+                    new Object[]{id, part.bucket().id, part.cents()});
+        }
+        return id;
     }
 
     void remove(long id) {
