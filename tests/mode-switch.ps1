@@ -4,6 +4,14 @@ param([Parameter(Mandatory)][string]$Serial, [string]$Adb = 'adb')
 if ($Serial -notmatch '^emulator-\d+$') { throw 'Use a disposable emulator.' }
 
 function Open-Control($label) {
+    if ($label -eq '+ New bucket' -and !$script:screen.Contains($label)) {
+        # Budget summaries and target actions can push the create button below the fold.
+        $scroll = $script:nodes | Where-Object { $_.'resource-id' -eq "$package`:id/scroll" } | Select-Object -First 1
+        $bounds = [regex]::Matches($scroll.bounds, '\d+').Value
+        $x = [int](([int]$bounds[0] + [int]$bounds[2]) / 2)
+        Invoke-Device shell input swipe $x ([int]$bounds[3] - 60) $x ([int]$bounds[1] + 60) 300
+        Read-Screen
+    }
     Tap-Control $label
     Read-Screen
 }
@@ -18,7 +26,8 @@ function Enter-Plan($target) {
         Tap-Control 'Monthly income'
     }
     Invoke-Device shell input text 500
-    Invoke-Device shell input keyevent KEYCODE_TAB
+    Read-Screen
+    Tap-Control 'Monthly target'
     Invoke-Device shell input text $target
     Read-Screen
     Assert-Visible 'unallocated'
@@ -116,6 +125,8 @@ Assert-Visible 'Set target'
 Open-Control 'Set target'
 Invoke-Device shell input text 50
 Read-Screen
+Open-Control 'This month onward'
+Open-Control 'This month only'
 Open-Control 'Save'
 Assert-Visible '$250.00 left'
 Assert-Visible '$50.00 left'

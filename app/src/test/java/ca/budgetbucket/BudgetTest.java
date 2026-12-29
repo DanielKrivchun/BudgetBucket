@@ -16,6 +16,14 @@ public class BudgetTest {
     private final Ledger.Bucket rent = new Ledger.Bucket(3, "Rent", Ledger.ESSENTIAL, 10000L, month);
     private final List<Ledger.Bucket> buckets = Arrays.asList(food, culture, rent);
 
+    @Test public void newBucketsReserveLaterIncreasesEvenIfTheyEndInFebruary() {
+        food.schedule.put(month.plusMonths(1), 55000L);
+        food.schedule.put(month.plusMonths(2), 40000L);
+        MonthlyPlan plan = new MonthlyPlan(100000, MonthlyPlan.ongoingTargets(buckets, month));
+        assertEquals(5000, plan.availableForNewBucket(buckets, month, false));
+        assertEquals(10000, plan.availableForNewBucket(buckets, month, true));
+    }
+
     @Test public void editReusesTheBucketsOwnAllocationWithoutSpendingOtherTargets() {
         MonthlyPlan plan = new MonthlyPlan(95000, MonthlyPlan.ongoingTargets(buckets, month));
         assertEquals(0, plan.withTarget(culture.id, 35000).unallocated());

@@ -19,7 +19,8 @@ spending uses recorded purchases instead. See the [income checks](docs/tests/BB-
 Use **Settings → Switch to Budgeting** to plan the selected month with existing
 purchases. **Switch to Tracking** hides the plan without clearing it. If you
 add a bucket in Tracking, use **Set target** on its row when you return to
-Budgeting to allocate money for the selected month. To start
+Budgeting. **Set target** and **Edit target** default to **This month onward**.
+Choose **This month only** for a temporary allowance. To start
 over, open the month in Buckets, select **Settings → Reset monthly plan** and
 review the confirmation. **Set monthly plan** replaces only that month's income
 and targets. Expenses, buckets and other months stay intact.
@@ -27,8 +28,10 @@ and targets. Expenses, buckets and other months stay intact.
 With at least two planned buckets, choose **Move budget** in Buckets.
 Select a source, destination and amount. You can move up to the source's
 remaining budget, even across sections. Moving money away from essentials
-requires confirmation. This adjusts the selected month's targets, not
-your purchases. See the [reallocation checks](docs/tests/BB-10.md).
+requires confirmation. Transfers default to **This month only**; choose
+**This month onward** to adjust future targets too. Neither option changes
+purchases or earlier months. Each month starts with its targets, not the
+previous month's balances. See the [reallocation checks](docs/tests/BB-10.md).
 
 The default currency is CAD. Changing it in Settings relabels amounts without
 conversion. Neither mode needs an account or network. Tracking needs no budget.

@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 
 final class Ledger extends SQLiteOpenHelper {
     record Expense(long id, long cents, long timestamp, String note, String name) {
@@ -27,6 +29,7 @@ final class Ledger extends SQLiteOpenHelper {
         final String section;
         final Long target;
         final YearMonth from;
+        final TreeMap<YearMonth, Long> schedule = new TreeMap<>();
 
         final List<Expense> expenses = new ArrayList<>();
         BigInteger total = BigInteger.ZERO;
@@ -38,6 +41,7 @@ final class Ledger extends SQLiteOpenHelper {
         Bucket(long id, String name, String section, Long target, YearMonth from) {
             this.target = target;
             this.from = from;
+            if (from != null && target != null) schedule.put(from, target);
             this.id = id;
             this.name = name;
             this.section = section;
@@ -60,7 +64,7 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     Ledger(Context context, String database, Clock clock) {
-        super(context, database, null, 6);
+        super(context, database, null, 7);
         this.clock = clock;
     }
 
@@ -81,6 +85,12 @@ final class Ledger extends SQLiteOpenHelper {
         addMode(db);
         addIncome(db);
         addSchedules(db);
+        addTargetChanges(db);
+    }
+
+    private void addTargetChanges(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE target_changes (month TEXT NOT NULL, bucket_id INTEGER NOT NULL REFERENCES buckets(id), "
+                + "target INTEGER NOT NULL CHECK(target >= 0), PRIMARY KEY(month, bucket_id))");
     }
 
     private void addIncome(SQLiteDatabase db) {
@@ -126,6 +136,7 @@ final class Ledger extends SQLiteOpenHelper {
             addIncome(db);
             addSchedules(db);
         }
+        if (oldVersion < 7) addTargetChanges(db);
     }
 
     private void createSettings(SQLiteDatabase db) {
@@ -195,36 +206,76 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     void assignTarget(YearMonth month, long bucketId, long target) {
+        assignTarget(month, bucketId, target, Scope.ONWARD);
+    }
+
+    void assignTarget(YearMonth month, long bucketId, long target, Scope scope) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            MonthlyPlan plan = MonthlyPlan.resolve(settings(), readBuckets(), monthOverrides(), month);
-            if (plan == null || plan.targets().containsKey(bucketId))
+            Settings config = settings();
+            List<Bucket> all = readBuckets();
+            Map<YearMonth, MonthlyPlan> overrides = monthOverrides();
+            MonthlyPlan plan = MonthlyPlan.resolve(config, all, overrides, month);
+            if (!config.budgeting() || plan == null || all.stream().noneMatch(b -> b.id == bucketId))
                 throw new IllegalArgumentException("The plan has changed. Reopen the month.");
-            replaceMonth(db, month, plan.withTarget(bucketId, target));
+            MonthlyPlan edited = plan.withTarget(bucketId, target);
+            if (scope == Scope.MONTH || overrides.containsKey(month)) replaceMonth(db, month, edited);
+            if (scope == Scope.ONWARD)
+                changeOnward(db, month, config, all, overrides, p -> p.withTarget(bucketId, target), bucketId);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
     }
 
+    enum Scope { MONTH, ONWARD }
+
     void transfer(YearMonth month, long from, long to, long amount) {
+        transfer(month, from, to, amount, Scope.MONTH);
+    }
+
+    void transfer(YearMonth month, long from, long to, long amount, Scope scope) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
             Settings config = settings();
             List<Bucket> all = readBuckets();
-            MonthlyPlan plan = MonthlyPlan.resolve(config, all, monthOverrides(), month);
+            Map<YearMonth, MonthlyPlan> overrides = monthOverrides();
+            MonthlyPlan plan = MonthlyPlan.resolve(config, all, overrides, month);
             if (!config.budgeting() || plan == null)
                 throw new IllegalArgumentException("Reopen a month with a budget.");
             Bucket source = new MonthView(all, month, null, java.time.ZoneId.systemDefault(), plan.targets())
                     .buckets.stream().filter(b -> b.id == from).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Choose a source bucket."));
-            replaceMonth(db, month, plan.transfer(source, to, amount));
+            MonthlyPlan moved = plan.transfer(source, to, amount);
+            if (scope == Scope.MONTH || overrides.containsKey(month)) replaceMonth(db, month, moved);
+            if (scope == Scope.ONWARD) {
+                Bucket unspent = new Bucket(from, source.name, source.section);
+                changeOnward(db, month, config, all, overrides, p -> p.transfer(unspent, to, amount), from, to);
+            }
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+    }
+
+    // Apply the adjustment to each distinct plan, never copy a one-off balance to the next month.
+    private void changeOnward(SQLiteDatabase db, YearMonth month, Settings config, List<Bucket> all,
+                              Map<YearMonth, MonthlyPlan> overrides, UnaryOperator<MonthlyPlan> change, long... ids) {
+        for (YearMonth date : MonthlyPlan.boundaries(all, month)) {
+            MonthlyPlan base = new MonthlyPlan(config.income(), MonthlyPlan.ongoingTargets(all, date), config.goal(), null);
+            MonthlyPlan updated = change.apply(base);
+            for (long id : ids) {
+                if (date.equals(month) || all.stream().anyMatch(b -> b.id == id && b.schedule.containsKey(date))) {
+                    db.execSQL("INSERT OR REPLACE INTO target_changes VALUES (?, ?, ?)",
+                            new Object[]{date.toString(), id, updated.targets().get(id)});
+                }
+            }
+        }
+        overrides.forEach((date, plan) -> {
+            if (date.isAfter(month) && plan != null) replaceMonth(db, date, change.apply(plan));
+        });
     }
 
     private void replaceMonth(SQLiteDatabase db, YearMonth month, MonthlyPlan plan) {
@@ -309,7 +360,7 @@ final class Ledger extends SQLiteOpenHelper {
             MonthlyPlan plan = config.budgeting() ? MonthlyPlan.resolve(config, buckets, overrides, from) : null;
             if (plan != null) {
                 if (target == null) throw new IllegalArgumentException("Enter a target.");
-                if (target > plan.availableForNewBucket(buckets, overrides.containsKey(from)))
+                if (target > plan.availableForNewBucket(buckets, from, overrides.containsKey(from)))
                     throw new IllegalArgumentException("Target exceeds unallocated income.");
             }
             if (plan != null && overrides.containsKey(from)) {
@@ -459,6 +510,7 @@ final class Ledger extends SQLiteOpenHelper {
 
     List<Bucket> readBuckets() {
         List<Bucket> buckets = new ArrayList<>();
+        Map<Long, Bucket> byId = new HashMap<>();
         String query = "SELECT b.id, b.name, s.cents, p.purchased_at, p.note, b.section, p.id, p.name, b.target, b.target_from FROM buckets b " +
                 "LEFT JOIN portions s ON s.bucket_id = b.id " +
                 "LEFT JOIN purchases p ON p.id = s.purchase_id " +
@@ -472,11 +524,17 @@ final class Ledger extends SQLiteOpenHelper {
                             rows.isNull(8) ? null : rows.getLong(8),
                             rows.isNull(9) ? null : YearMonth.parse(rows.getString(9)));
                     buckets.add(bucket);
+                    byId.put(id, bucket);
                 }
                 if (!rows.isNull(2)) {
                     bucket.add(new Expense(rows.getLong(6), rows.getLong(2), rows.getLong(3),
                             rows.getString(4), rows.getString(7)));
                 }
+            }
+        }
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT month, bucket_id, target FROM target_changes", null)) {
+            while (rows.moveToNext()) {
+                byId.get(rows.getLong(1)).schedule.put(YearMonth.parse(rows.getString(0)), rows.getLong(2));
             }
         }
         return buckets;

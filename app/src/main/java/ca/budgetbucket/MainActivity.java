@@ -596,8 +596,14 @@ public class MainActivity extends Activity {
             TextView detail = label(breakdown(bucket.total, BigInteger.valueOf(bucket.target)), 13);
             detail.setTextColor(0xff53617a);
             detail.setGravity(Gravity.START);
-            detail.setPadding(dp(this, 62), 0, 0, dp(this, 12));
-            card.addView(detail, 1);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(this, 12), 0, 0, 0);
+            stretch(row, detail);
+            Button edit = action("Edit target", () -> assignTarget(bucket));
+            edit.setContentDescription("Edit target for " + bucket.name);
+            row.addView(edit);
+            card.addView(row, 1);
         }
         weight(card.findViewById(R.id.name), 510);
         weight(card.findViewById(R.id.total), 650);
@@ -851,6 +857,17 @@ public class MainActivity extends Activity {
         return editor;
     }
 
+    private Spinner scopePicker(LinearLayout form, Ledger.Scope initial) {
+        Spinner scope = spinner(new String[]{"This month only", "This month onward"},
+                initial == Ledger.Scope.MONTH ? 0 : 1);
+        form.addView(scope);
+        return scope;
+    }
+
+    private Ledger.Scope scopeOf(Spinner scope) {
+        return scope.getSelectedItemPosition() == 0 ? Ledger.Scope.MONTH : Ledger.Scope.ONWARD;
+    }
+
     private void moveBudget() {
         YearMonth selected = month;
         List<Ledger.Bucket> choices = new MonthView(all, selected, null, ZoneId.systemDefault(), plan.targets()).buckets;
@@ -866,7 +883,8 @@ public class MainActivity extends Activity {
         Spinner to = bucketPicker(choices, 0, "To bucket");
         form.addView(from);
         form.addView(to);
-        EditText amount = allocationField(form, "This month only · " + currency, R.string.move_amount);
+        EditText amount = allocationField(form, currency, R.string.move_amount);
+        Spinner scope = scopePicker(form, Ledger.Scope.MONTH);
         AlertDialog dialog = showForm("Move budget · " + selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
                 form, R.string.move);
         dialog.getButton(-1).setOnClickListener(v -> {
@@ -877,8 +895,9 @@ public class MainActivity extends Activity {
                 Ledger.Bucket destination = choices.get(to.getSelectedItemPosition() - 1);
                 long cents = Money.cents(amount.getText().toString());
                 plan.transfer(source, destination.id, cents);
+                Ledger.Scope duration = scopeOf(scope);
                 Runnable save = () -> persist(dialog,
-                        () -> ledger.transfer(selected, source.id, destination.id, cents), false);
+                        () -> ledger.transfer(selected, source.id, destination.id, cents, duration), false);
                 if (Ledger.ESSENTIAL.equals(source.section)) {
                     new AlertDialog.Builder(this).setTitle("Move money away from essentials?")
                             .setMessage(source.name + " will have "
@@ -895,14 +914,22 @@ public class MainActivity extends Activity {
     private void assignTarget(Ledger.Bucket bucket) {
         YearMonth selected = month;
         LinearLayout form = form();
-        EditText target = allocationField(form, Money.format(BigInteger.valueOf(plan.unallocated()), currency)
+        long available = plan.targets().getOrDefault(bucket.id, 0L) + Math.max(0, plan.unallocated());
+        EditText target = allocationField(form, Money.format(BigInteger.valueOf(available), currency)
                 + " available this month", R.string.target);
+        if (plan.targets().containsKey(bucket.id)) {
+            target.setText(decimal(bucket.target));
+            target.setSelectAllOnFocus(true);
+        }
+        Spinner scope = scopePicker(form, Ledger.Scope.ONWARD);
         AlertDialog dialog = showForm(bucket.name + " · " + selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
                 form, R.string.save);
         dialog.getButton(-1).setOnClickListener(v -> {
             try {
                 long amount = Money.allocation(target.getText().toString());
-                persist(dialog, () -> ledger.assignTarget(selected, bucket.id, amount), false);
+                plan.withTarget(bucket.id, amount);
+                Ledger.Scope duration = scopeOf(scope);
+                persist(dialog, () -> ledger.assignTarget(selected, bucket.id, amount, duration), false);
             } catch (IllegalArgumentException e) {
                 target.setError(e.getMessage());
             }
@@ -916,7 +943,7 @@ public class MainActivity extends Activity {
         Spinner section = spinner(SECTIONS, sectionKey.equals(Ledger.OPTIONAL) ? 0 : 1);
         form.addView(section);
         boolean thisMonthOnly = overrides.containsKey(month);
-        long available = hasVisiblePlan() ? plan.availableForNewBucket(all, thisMonthOnly) : 0;
+        long available = hasVisiblePlan() ? plan.availableForNewBucket(all, month, thisMonthOnly) : 0;
         EditText target = !hasVisiblePlan() ? null : allocationField(form,
                 (thisMonthOnly ? "This month only" : "This month onward") + " · "
                         + Money.format(BigInteger.valueOf(available), currency) + " available", R.string.target);
