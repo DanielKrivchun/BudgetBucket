@@ -38,4 +38,10 @@ public class IncomeTest {
         assertEquals(BigInteger.valueOf(80000), confirmed.gapIncludingGoal());
         assertEquals(BigInteger.valueOf(-400000), estimate.withIncome(0, estimate.goal(), 0L).surplus(spent));
     }
+
+    @Test public void aLargeCorrectionCannotWrapIntoNewSpendingCapacity() {
+        MonthlyPlan plan = new MonthlyPlan(0, Collections.singletonMap(1L, Long.MAX_VALUE),
+                SavingsGoal.fixed(100), null);
+        assertThrows(IllegalArgumentException.class, () -> plan.withTarget(2, 100));
+    }
 }

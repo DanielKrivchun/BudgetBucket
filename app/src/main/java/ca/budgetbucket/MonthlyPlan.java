@@ -68,7 +68,12 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
     }
 
     long unallocated() {
-        return projectedSavings() - goal.reserve(income);
+        // A corrected projection can leave targets plus a fixed goal beyond long range.
+        return allocationBalance().max(BigInteger.valueOf(Long.MIN_VALUE)).longValue();
+    }
+
+    BigInteger allocationBalance() {
+        return BigInteger.valueOf(projectedSavings()).subtract(BigInteger.valueOf(goal.reserve(income)));
     }
 
     long projectedSavings() {

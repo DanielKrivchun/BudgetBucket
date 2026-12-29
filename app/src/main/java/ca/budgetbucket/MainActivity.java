@@ -13,6 +13,7 @@ import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.text.DateFormat;
 import java.time.YearMonth;
@@ -206,13 +207,28 @@ public class MainActivity extends Activity {
             summary(controls, "All buckets · " + (view.overallRemaining().signum() < 0
                     ? balance(view.overallRemaining()) + " on " + total
                     : balance(view.overallRemaining()) + " of " + total));
-            summary(controls, Money.format(BigInteger.valueOf(plan.unallocated()), currency)
-                    + " unallocated");
+            incomeSummary(controls, view.overall);
+            filters.addView(action("Income and savings", this::editIncome));
         } else {
             summary(controls, "All buckets · " + Money.format(view.overall, currency));
         }
         if (view.buckets.isEmpty()) showMessage(R.string.empty, this::createBucket);
         for (Ledger.Bucket bucket : view.buckets) renderBucket(bucket);
+    }
+
+    private void incomeSummary(LinearLayout controls, BigInteger spent) {
+        BigInteger left = plan.allocationBalance();
+        summary(controls, getString(left.signum() < 0 ? R.string.over_income : R.string.unallocated,
+                Money.format(left.abs(), currency)));
+        summary(controls, "Projected savings at plan: " + Money.format(BigInteger.valueOf(plan.projectedSavings()), currency));
+        boolean estimated = plan.actual() == null;
+        summary(controls, (estimated ? "Estimated" : "Confirmed") + " income less spending: "
+                + Money.format(plan.surplus(spent), currency));
+        String prefix = estimated ? "Projected " : "";
+        if (plan.spendingGap().signum() > 0)
+            summary(controls, prefix + "Spending shortfall: " + Money.format(plan.spendingGap(), currency));
+        if (plan.goal().reserve(plan.income()) > 0 && plan.gapIncludingGoal().signum() > 0)
+            summary(controls, prefix + "Total gap including goal: " + Money.format(plan.gapIncludingGoal(), currency));
     }
 
     private String balance(BigInteger remaining) {
@@ -252,7 +268,7 @@ public class MainActivity extends Activity {
             if (v == editor.getButton(-3)) {
                 editor.dismiss();
                 showPlanForm(choices, () -> onboarding(checked),
-                        (period, amount, planned) -> ledger.start(planned, amount, period));
+                        (period, amount, planned, goal) -> ledger.start(planned, amount, period, goal));
             } else {
                 persist(editor, () -> ledger.start(choices), false);
             }
@@ -274,12 +290,13 @@ public class MainActivity extends Activity {
     }
 
     private interface SavePlan {
-        void save(YearMonth month, long income, List<Ledger.Bucket> buckets);
+        void save(YearMonth month, long income, List<Ledger.Bucket> buckets, SavingsGoal goal);
     }
 
     private void showPlanForm(List<Ledger.Bucket> choices, Runnable returnToSetup, SavePlan savePlan) {
         LinearLayout form = form();
         EditText projected = allocationField(form, "Projected monthly income", R.string.income);
+        GoalFields savings = new GoalFields(form, SavingsGoal.NONE);
         List<EditText> targets = new ArrayList<>();
         for (Ledger.Bucket b : choices) targets.add(allocationField(form, b.name, R.string.target));
         TextView status = label("", 15);
@@ -294,7 +311,8 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             public void afterTextChanged(android.text.Editable s) {
                 try {
-                    BigInteger left = BigInteger.valueOf(Money.allocation(projected.getText().toString()));
+                    long income = Money.allocation(projected.getText().toString());
+                    BigInteger left = BigInteger.valueOf(income - savings.read().reserve(income));
                     for (EditText target : targets) {
                         String value = target.getText().toString();
                         if (!value.isEmpty()) left = left.subtract(BigInteger.valueOf(Money.allocation(value)));
@@ -307,12 +325,16 @@ public class MainActivity extends Activity {
                 }
             }
         };
+        savings.amount.addTextChangedListener(watcher);
+        savings.onChange = () -> watcher.afterTextChanged(null);
         projected.addTextChangedListener(watcher);
         for (EditText target : targets) target.addTextChangedListener(watcher);
         dialog.getButton(-1).setOnClickListener(v -> {
             EditText current = projected;
             try {
                 long amount = Money.allocation(projected.getText().toString());
+                current = savings.amount;
+                SavingsGoal goal = savings.read();
                 List<Ledger.Bucket> planned = new ArrayList<>();
                 for (int i = 0; i < choices.size(); i++) {
                     Ledger.Bucket b = choices.get(i);
@@ -320,9 +342,78 @@ public class MainActivity extends Activity {
                     planned.add(new Ledger.Bucket(b.id, b.name, b.section,
                             Money.allocation(current.getText().toString()), from));
                 }
-                if (MonthView.unallocated(amount, planned).signum() < 0)
-                    throw new IllegalArgumentException("Targets exceed projected income.");
-                persist(dialog, () -> savePlan.save(from, amount, planned), false);
+                if (MonthView.unallocated(amount - goal.reserve(amount), planned).signum() < 0)
+                    throw new IllegalArgumentException("Targets exceed income available after savings.");
+                persist(dialog, () -> savePlan.save(from, amount, planned, goal), false);
+            } catch (IllegalArgumentException e) {
+                current.requestFocus();
+                current.setError(e.getMessage());
+            }
+        });
+    }
+
+    private static String decimal(long value) {
+        return BigDecimal.valueOf(value, 2).toPlainString();
+    }
+
+    private final class GoalFields {
+        final Spinner type;
+        final EditText amount;
+        Runnable onChange;
+
+        GoalFields(LinearLayout form, SavingsGoal goal) {
+            int index = goal.percentage() ? 2 : goal.value() == 0 ? 0 : 1;
+            type = spinner(new String[]{"No savings goal", "Fixed savings goal", "% of projected income"}, index);
+            type.setContentDescription("Savings goal");
+            form.addView(type);
+            amount = field(form, R.string.goal);
+            amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            if (index != 0) amount.setText(decimal(goal.value()));
+            show(index);
+            type.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    show(position);
+                    if (onChange != null) onChange.run();
+                }
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+        }
+
+        void show(int position) {
+            amount.setVisibility(position == 0 ? View.GONE : View.VISIBLE);
+            amount.setHint(position == 2 ? R.string.percent : R.string.goal);
+            amount.setContentDescription(amount.getHint());
+        }
+
+        SavingsGoal read() {
+            int index = type.getSelectedItemPosition();
+            if (index == 0) return SavingsGoal.NONE;
+            long value = Money.allocation(amount.getText().toString());
+            return index == 2 ? SavingsGoal.percent(value) : SavingsGoal.fixed(value);
+        }
+    }
+
+    private void editIncome() {
+        YearMonth selected = month;
+        LinearLayout form = form();
+        EditText projected = allocationField(form, "Projected monthly income", R.string.income);
+        projected.setText(decimal(plan.income()));
+        EditText confirmed = allocationField(form, "Confirmed actual income", R.string.actual);
+        if (plan.actual() != null) confirmed.setText(decimal(plan.actual()));
+        GoalFields savings = new GoalFields(form, plan.goal());
+        form.addView(label("Only this month changes. Bucket targets stay the same.", 14));
+        AlertDialog dialog = showForm(selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " · " + currency,
+                form, R.string.save);
+        dialog.getButton(-1).setOnClickListener(v -> {
+            EditText current = projected;
+            try {
+                long income = Money.allocation(projected.getText().toString());
+                current = confirmed;
+                String value = confirmed.getText().toString().trim();
+                Long actual = value.isEmpty() ? null : Money.allocation(value);
+                current = savings.amount;
+                SavingsGoal goal = savings.read();
+                persist(dialog, () -> ledger.updateIncome(selected, income, goal, actual), false);
             } catch (IllegalArgumentException e) {
                 current.requestFocus();
                 current.setError(e.getMessage());
@@ -373,7 +464,8 @@ public class MainActivity extends Activity {
         YearMonth selected = month;
         String period = selected.format(DateTimeFormatter.ofPattern("MMMM yyyy"));
         String message = "Clear projected income (" + Money.format(BigInteger.valueOf(plan.income()), currency)
-                + ") and all bucket targets (" + Money.format(BigInteger.valueOf(plan.income() - plan.unallocated()), currency)
+                + "), confirmed income, the savings goal and all bucket targets ("
+                + Money.format(BigInteger.valueOf(plan.income() - plan.projectedSavings()), currency)
                 + ") in both sections for " + period + " only. Buckets, purchases, history and other months stay unchanged.";
         editor = new AlertDialog.Builder(this).setTitle("Reset " + period + "?")
                 .setMessage(message).setNegativeButton(android.R.string.cancel, null)

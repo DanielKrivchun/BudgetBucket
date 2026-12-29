@@ -1,7 +1,10 @@
 <resources>
     <string name="budgeting">BUDGETING · %1$s</string>
+    <string name="goal">Savings amount</string>
+    <string name="percent">Savings percentage (0 to 100)</string>
+    <string name="actual">Leave blank for an estimate</string>
     <string name="income">Monthly income</string>
-    <string name="over_income">%1$s over projected income</string>
+    <string name="over_income">%1$s over allocation capacity</string>
     <string name="unallocated">%1$s unallocated</string>
     <string name="target">Monthly target</string>
     <string name="start_plan">Start budgeting</string>
