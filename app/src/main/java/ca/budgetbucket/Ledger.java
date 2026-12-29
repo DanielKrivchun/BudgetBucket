@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 import java.math.BigInteger;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -192,11 +193,15 @@ final class Ledger extends SQLiteOpenHelper {
         }
     }
 
+    MonthlyPlan planFor(YearMonth month) {
+        return MonthlyPlan.resolve(settings(), readBuckets(), monthOverrides(), month);
+    }
+
     void updateIncome(YearMonth month, long projected, SavingsGoal goal, Long actual) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            MonthlyPlan plan = MonthlyPlan.resolve(settings(), readBuckets(), monthOverrides(), month);
+            MonthlyPlan plan = planFor(month);
             if (plan == null) throw new IllegalArgumentException("Reopen the month to set a plan.");
             replaceMonth(db, month, plan.withIncome(projected, goal, actual));
             db.setTransactionSuccessful();
@@ -213,16 +218,7 @@ final class Ledger extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            Settings config = settings();
-            List<Bucket> all = readBuckets();
-            Map<YearMonth, MonthlyPlan> overrides = monthOverrides();
-            MonthlyPlan plan = MonthlyPlan.resolve(config, all, overrides, month);
-            if (!config.budgeting() || plan == null || all.stream().noneMatch(b -> b.id == bucketId))
-                throw new IllegalArgumentException("The plan has changed. Reopen the month.");
-            MonthlyPlan edited = plan.withTarget(bucketId, target);
-            if (scope == Scope.MONTH || overrides.containsKey(month)) replaceMonth(db, month, edited);
-            if (scope == Scope.ONWARD)
-                changeOnward(db, month, config, all, overrides, p -> p.withTarget(bucketId, target), bucketId);
+            writeTargets(db, month, scope, p -> p.withTarget(bucketId, target), bucketId);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -242,39 +238,46 @@ final class Ledger extends SQLiteOpenHelper {
             Settings config = settings();
             List<Bucket> all = readBuckets();
             Map<YearMonth, MonthlyPlan> overrides = monthOverrides();
-            MonthlyPlan plan = MonthlyPlan.resolve(config, all, overrides, month);
-            if (!config.budgeting() || plan == null)
-                throw new IllegalArgumentException("Reopen a month with a budget.");
-            Bucket source = new MonthView(all, month, null, java.time.ZoneId.systemDefault(), plan.targets())
-                    .buckets.stream().filter(b -> b.id == from).findFirst()
+            Bucket source = all.stream().filter(b -> b.id == from).findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("Choose a source bucket."));
-            MonthlyPlan moved = plan.transfer(source, to, amount);
-            if (scope == Scope.MONTH || overrides.containsKey(month)) replaceMonth(db, month, moved);
-            if (scope == Scope.ONWARD) {
-                Bucket unspent = new Bucket(from, source.name, source.section);
-                changeOnward(db, month, config, all, overrides, p -> p.transfer(unspent, to, amount), from, to);
+            Map<YearMonth, BigInteger> spent = new HashMap<>();
+            for (Expense expense : source.expenses) {
+                YearMonth date = YearMonth.from(Instant.ofEpochMilli(expense.timestamp()).atZone(clock.getZone()));
+                if (date.equals(month) || (scope == Scope.ONWARD && date.isAfter(month)))
+                    spent.merge(date, BigInteger.valueOf(expense.cents()), BigInteger::add);
             }
+            spent.forEach((date, total) -> {
+                MonthlyPlan effective = MonthlyPlan.resolve(config, all, overrides, date);
+                if (effective != null) effective.transfer(from, to, amount, total);
+            });
+            writeTargets(db, month, scope, p -> p.transfer(from, to, amount, BigInteger.ZERO),
+                    config, all, overrides, from, to);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
     }
 
-    // Apply the adjustment to each distinct plan, never copy a one-off balance to the next month.
-    private void changeOnward(SQLiteDatabase db, YearMonth month, Settings config, List<Bucket> all,
-                              Map<YearMonth, MonthlyPlan> overrides, UnaryOperator<MonthlyPlan> change, long... ids) {
-        for (YearMonth date : MonthlyPlan.boundaries(all, month)) {
-            MonthlyPlan base = new MonthlyPlan(config.income(), MonthlyPlan.ongoingTargets(all, date), config.goal(), null);
-            MonthlyPlan updated = change.apply(base);
-            for (long id : ids) {
-                if (date.equals(month) || all.stream().anyMatch(b -> b.id == id && b.schedule.containsKey(date))) {
+    private void writeTargets(SQLiteDatabase db, YearMonth month, Scope scope, UnaryOperator<MonthlyPlan> change,
+                              long id) {
+        List<Bucket> all = readBuckets();
+        if (all.stream().noneMatch(b -> b.id == id))
+            throw new IllegalArgumentException("The plan has changed. Reopen the month.");
+        writeTargets(db, month, scope, change, settings(), all, monthOverrides(), id);
+    }
+
+    private void writeTargets(SQLiteDatabase db, YearMonth month, Scope scope, UnaryOperator<MonthlyPlan> change,
+                              Settings config, List<Bucket> all, Map<YearMonth, MonthlyPlan> overrides, long... ids) {
+        MonthlyPlan.affected(config, all, overrides, month, scope).forEach((date, plan) -> {
+            MonthlyPlan updated = change.apply(plan);
+            if (scope == Scope.MONTH || overrides.containsKey(date)) {
+                replaceMonth(db, date, updated);
+            } else {
+                for (long id : ids) {
                     db.execSQL("INSERT OR REPLACE INTO target_changes VALUES (?, ?, ?)",
                             new Object[]{date.toString(), id, updated.targets().get(id)});
                 }
             }
-        }
-        overrides.forEach((date, plan) -> {
-            if (date.isAfter(month) && plan != null) replaceMonth(db, date, change.apply(plan));
         });
     }
 
@@ -351,23 +354,18 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     void createBucket(String name, String section, Long target, YearMonth from) {
+        createBucket(name, section, target, from, Scope.ONWARD);
+    }
+
+    void createBucket(String name, String section, Long target, YearMonth from, Scope scope) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            Settings config = settings();
-            Map<YearMonth, MonthlyPlan> overrides = config.budgeting() ? monthOverrides() : java.util.Collections.emptyMap();
-            List<Bucket> buckets = config.budgeting() ? readBuckets() : java.util.Collections.emptyList();
-            MonthlyPlan plan = config.budgeting() ? MonthlyPlan.resolve(config, buckets, overrides, from) : null;
-            if (plan != null) {
-                if (target == null) throw new IllegalArgumentException("Enter a target.");
-                if (target > plan.availableForNewBucket(buckets, from, overrides.containsKey(from)))
-                    throw new IllegalArgumentException("Target exceeds unallocated income.");
-            }
-            if (plan != null && overrides.containsKey(from)) {
-                long id = insertBucket(db, name, section, null, null);
-                insertTarget(db, from, id, target);
-            } else {
-                insertBucket(db, name, section, target, target == null ? null : from);
+            long id = insertBucket(db, name, section, null, null);
+            if (target != null) {
+                writeTargets(db, from, scope, p -> p.withTarget(id, target), id);
+            } else if (settings().budgeting() && planFor(from) != null) {
+                throw new IllegalArgumentException("Enter a target.");
             }
             db.setTransactionSuccessful();
         } finally {
