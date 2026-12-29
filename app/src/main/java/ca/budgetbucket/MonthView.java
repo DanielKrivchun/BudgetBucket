@@ -41,7 +41,7 @@ final class MonthView {
                 if (entry.timestamp() >= start && entry.timestamp() < end) bucket.add(entry);
             }
             overall = overall.add(bucket.total);
-            if (section.equals(bucket.section)) {
+            if (section == null || section.equals(bucket.section)) {
                 budget = budget.add(BigInteger.valueOf(target));
                 spent = spent.add(bucket.total);
                 buckets.add(bucket);

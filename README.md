@@ -18,6 +18,12 @@ over, open the month in Buckets, select **Settings → Reset monthly plan** and
 review the confirmation. **Set monthly plan** replaces only that month's income
 and targets. Expenses, buckets and other months stay intact.
 
+With at least two planned buckets, choose **Move budget** in Buckets.
+Select a source, destination and amount. You can move up to the source's
+remaining budget, even across sections. Moving money away from essentials
+requires confirmation. This adjusts the selected month's targets, not
+your purchases. See the [reallocation checks](docs/tests/BB-10.md).
+
 The default currency is CAD. Changing it in Settings relabels amounts without
 conversion. Neither mode needs an account or network. Tracking needs no budget.
 
