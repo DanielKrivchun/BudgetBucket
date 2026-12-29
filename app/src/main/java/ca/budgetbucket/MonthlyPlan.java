@@ -22,7 +22,9 @@ record MonthlyPlan(long income, Map<Long, Long> targets) {
     }
 
     MonthlyPlan withTarget(long id, long target) {
-        if (target > unallocated()) throw new IllegalArgumentException("Target exceeds unallocated income.");
+        long increase = target - targets.getOrDefault(id, 0L);
+        if (target < 0 || increase > Math.max(0, unallocated()))
+            throw new IllegalArgumentException("Target exceeds available income.");
         Map<Long, Long> updated = new HashMap<>(targets);
         updated.put(id, target);
         return new MonthlyPlan(income, updated);

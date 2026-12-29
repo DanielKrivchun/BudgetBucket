@@ -16,6 +16,14 @@ public class BudgetTest {
     private final Ledger.Bucket rent = new Ledger.Bucket(3, "Rent", Ledger.ESSENTIAL, 10000L, month);
     private final List<Ledger.Bucket> buckets = Arrays.asList(food, culture, rent);
 
+    @Test public void editReusesTheBucketsOwnAllocationWithoutSpendingOtherTargets() {
+        MonthlyPlan plan = new MonthlyPlan(95000, MonthlyPlan.ongoingTargets(buckets, month));
+        assertEquals(0, plan.withTarget(culture.id, 35000).unallocated());
+        assertEquals(35000, plan.withTarget(culture.id, 0).unallocated());
+        assertThrows(IllegalArgumentException.class, () -> plan.withTarget(culture.id, 35001));
+        assertThrows(IllegalArgumentException.class, () -> plan.withTarget(culture.id, -1));
+    }
+
     @Test public void transferCoversOverspendingWithoutMovingThePurchase() {
         culture.add(new Ledger.Expense(32000, date, "Tickets"));
         MonthlyPlan plan = new MonthlyPlan(95000, MonthlyPlan.ongoingTargets(buckets, month));
