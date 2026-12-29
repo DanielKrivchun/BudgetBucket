@@ -1,9 +1,8 @@
 package ca.budgetbucket;
 
 import android.content.Context;
-import android.content.ContextWrapper;
 import androidx.test.core.app.ApplicationProvider;
-import java.io.File;
+import java.time.Clock;
 import java.time.YearMonth;
 import java.util.Collections;
 import java.util.UUID;
@@ -12,12 +11,10 @@ import static org.junit.Assert.*;
 
 public class IncomeDeviceTest {
     @Test public void incomeCorrectionsAreMonthlyAndPreserveTargetsAcrossReopen() {
-        Context context = new ContextWrapper(ApplicationProvider.getApplicationContext()) {
-            final File file = new File(getCacheDir(), UUID.randomUUID() + ".db");
-            @Override public File getDatabasePath(String name) { return file; }
-        };
+        Context context = ApplicationProvider.getApplicationContext();
+        String database = "income-" + UUID.randomUUID() + ".db";
         YearMonth month = YearMonth.of(2026, 12);
-        try (Ledger ledger = new Ledger(context)) {
+        try (Ledger ledger = new Ledger(context, database, Clock.systemDefaultZone())) {
             Ledger.Bucket rent = new Ledger.Bucket(0, "Rent", Ledger.ESSENTIAL, 450000L, month);
             ledger.start(Collections.singletonList(rent), 500000L, month, SavingsGoal.percent(1000));
             try {
@@ -28,7 +25,7 @@ public class IncomeDeviceTest {
             }
             ledger.updateIncome(month, 500000, SavingsGoal.fixed(50000), 420000L);
         }
-        try (Ledger ledger = new Ledger(context)) {
+        try (Ledger ledger = new Ledger(context, database, Clock.systemDefaultZone())) {
             MonthlyPlan plan = resolve(ledger, month);
             assertEquals(Long.valueOf(420000), plan.actual());
             assertEquals(500000, plan.income());
