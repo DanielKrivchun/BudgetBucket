@@ -27,11 +27,28 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
         return targets;
     }
 
-    static java.util.Set<YearMonth> boundaries(List<Ledger.Bucket> buckets, YearMonth month) {
+    // Each explicit month stands alone. For ongoing targets, visit the first month
+    // where each distinct scheduled plan is actually visible, not a reset or override.
+    static Map<YearMonth, MonthlyPlan> affected(Ledger.Settings config, List<Ledger.Bucket> buckets,
+            Map<YearMonth, MonthlyPlan> overrides, YearMonth month, Ledger.Scope scope) {
+        MonthlyPlan current = resolve(config, buckets, overrides, month);
+        if (!config.budgeting() || current == null)
+            throw new IllegalArgumentException("Reopen a month with a budget.");
+        Map<YearMonth, MonthlyPlan> plans = new java.util.TreeMap<>();
+        plans.put(month, current);
+        if (scope == Ledger.Scope.MONTH) return plans;
+        overrides.forEach((date, plan) -> {
+            if (date.isAfter(month) && plan != null) plans.put(date, plan);
+        });
+        YearMonth start = month.isBefore(config.from()) ? config.from() : month;
         java.util.Set<YearMonth> dates = new java.util.TreeSet<>();
-        dates.add(month);
-        for (Ledger.Bucket b : buckets) dates.addAll(b.schedule.tailMap(month).keySet());
-        return dates;
+        dates.add(start);
+        for (Ledger.Bucket b : buckets) dates.addAll(b.schedule.tailMap(start).keySet());
+        for (YearMonth date : dates) {
+            while (overrides.containsKey(date)) date = date.plusMonths(1);
+            plans.put(date, resolve(config, buckets, overrides, date));
+        }
+        return plans;
     }
 
     MonthlyPlan withTarget(long id, long target) {
@@ -48,13 +65,10 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
     }
 
     // Ongoing targets can start in different months. Reserve later commitments too.
-    long availableForNewBucket(List<Ledger.Bucket> buckets, YearMonth month, boolean thisMonthOnly) {
-        if (thisMonthOnly) return unallocated();
-        long left = unallocated();
-        for (YearMonth date : boundaries(buckets, month)) {
-            left = Math.min(left, withTargets(ongoingTargets(buckets, date)).unallocated());
-        }
-        return left;
+    static long availableForNewBucket(Ledger.Settings config, List<Ledger.Bucket> buckets,
+            Map<YearMonth, MonthlyPlan> overrides, YearMonth month, Ledger.Scope scope) {
+        return affected(config, buckets, overrides, month, scope).values().stream()
+                .mapToLong(MonthlyPlan::unallocated).min().getAsLong();
     }
 
     MonthlyPlan withIncome(long projected, SavingsGoal savings, Long confirmed) {
@@ -78,13 +92,17 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
     }
 
     MonthlyPlan transfer(Ledger.Bucket source, long destination, long amount) {
-        if (source.id == destination || !targets.containsKey(source.id) || !targets.containsKey(destination))
+        return transfer(source.id, destination, amount, source.total);
+    }
+
+    MonthlyPlan transfer(long source, long destination, long amount, BigInteger spent) {
+        if (source == destination || !targets.containsKey(source) || !targets.containsKey(destination))
             throw new IllegalArgumentException("Choose two different buckets with targets.");
-        if (amount <= 0 || source.total.add(java.math.BigInteger.valueOf(amount))
-                .compareTo(java.math.BigInteger.valueOf(targets.get(source.id))) > 0)
+        if (amount <= 0 || spent.add(java.math.BigInteger.valueOf(amount))
+                .compareTo(java.math.BigInteger.valueOf(targets.get(source))) > 0)
             throw new IllegalArgumentException("Move a positive amount within the source’s remaining budget.");
         Map<Long, Long> updated = new HashMap<>(targets);
-        updated.put(source.id, targets.get(source.id) - amount);
+        updated.put(source, targets.get(source) - amount);
         updated.put(destination, targets.get(destination) + amount);
         return withTargets(updated);
     }

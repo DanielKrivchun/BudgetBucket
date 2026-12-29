@@ -16,12 +16,25 @@ public class BudgetTest {
     private final Ledger.Bucket rent = new Ledger.Bucket(3, "Rent", Ledger.ESSENTIAL, 10000L, month);
     private final List<Ledger.Bucket> buckets = Arrays.asList(food, culture, rent);
 
+    @Test public void newBucketCapacityIncludesFutureIncomeCorrectionsButNotResets() {
+        Ledger.Settings config = new Ledger.Settings(true, "CAD", 100000L, month, true);
+        java.util.Map<YearMonth, MonthlyPlan> overrides = new java.util.HashMap<>();
+        MonthlyPlan plan = new MonthlyPlan(100000, MonthlyPlan.ongoingTargets(buckets, month));
+        overrides.put(month, plan.withIncome(105000, SavingsGoal.NONE, 99000L));
+        overrides.put(month.plusMonths(1), null);
+        overrides.put(month.plusMonths(2), plan.withIncome(96000, SavingsGoal.fixed(5000), null));
+        assertEquals(1000, MonthlyPlan.availableForNewBucket(config, buckets, overrides, month, Ledger.Scope.ONWARD));
+        assertEquals(15000, MonthlyPlan.availableForNewBucket(config, buckets, overrides, month, Ledger.Scope.MONTH));
+    }
+
     @Test public void newBucketsReserveLaterIncreasesEvenIfTheyEndInFebruary() {
         food.schedule.put(month.plusMonths(1), 55000L);
         food.schedule.put(month.plusMonths(2), 40000L);
-        MonthlyPlan plan = new MonthlyPlan(100000, MonthlyPlan.ongoingTargets(buckets, month));
-        assertEquals(5000, plan.availableForNewBucket(buckets, month, false));
-        assertEquals(10000, plan.availableForNewBucket(buckets, month, true));
+        Ledger.Settings config = new Ledger.Settings(true, "CAD", 100000L, month, true);
+        assertEquals(5000, MonthlyPlan.availableForNewBucket(config, buckets, java.util.Collections.emptyMap(),
+                month, Ledger.Scope.ONWARD));
+        assertEquals(10000, MonthlyPlan.availableForNewBucket(config, buckets, java.util.Collections.emptyMap(),
+                month, Ledger.Scope.MONTH));
     }
 
     @Test public void editReusesTheBucketsOwnAllocationWithoutSpendingOtherTargets() {

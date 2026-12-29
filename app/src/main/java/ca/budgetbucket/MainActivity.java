@@ -378,18 +378,19 @@ public class MainActivity extends Activity {
     }
 
     private final class GoalFields {
+        private static final int NONE = 0, FIXED = 1, PERCENT = 2;
         final Spinner type;
         final EditText amount;
         Runnable onChange;
 
         GoalFields(LinearLayout form, SavingsGoal goal) {
-            int index = goal.percentage() ? 2 : goal.value() == 0 ? 0 : 1;
+            int index = goal.percentage() ? PERCENT : goal.value() == 0 ? NONE : FIXED;
             type = spinner(new String[]{"No savings goal", "Fixed savings goal", "% of projected income"}, index);
             type.setContentDescription("Savings goal");
             form.addView(type);
             amount = field(form, R.string.goal);
             amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            if (index != 0) amount.setText(decimal(goal.value()));
+            if (index != NONE) amount.setText(decimal(goal.value()));
             show(index);
             type.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -401,16 +402,16 @@ public class MainActivity extends Activity {
         }
 
         void show(int position) {
-            amount.setVisibility(position == 0 ? View.GONE : View.VISIBLE);
-            amount.setHint(position == 2 ? R.string.percent : R.string.goal);
+            amount.setVisibility(position == NONE ? View.GONE : View.VISIBLE);
+            amount.setHint(position == PERCENT ? R.string.percent : R.string.goal);
             amount.setContentDescription(amount.getHint());
         }
 
         SavingsGoal read() {
             int index = type.getSelectedItemPosition();
-            if (index == 0) return SavingsGoal.NONE;
+            if (index == NONE) return SavingsGoal.NONE;
             long value = Money.allocation(amount.getText().toString());
-            return index == 2 ? SavingsGoal.percent(value) : SavingsGoal.fixed(value);
+            return index == PERCENT ? SavingsGoal.percent(value) : SavingsGoal.fixed(value);
         }
     }
 
@@ -942,11 +943,22 @@ public class MainActivity extends Activity {
         EditText name = field(form, R.string.bucket_hint);
         Spinner section = spinner(SECTIONS, sectionKey.equals(Ledger.OPTIONAL) ? 0 : 1);
         form.addView(section);
-        boolean thisMonthOnly = overrides.containsKey(month);
-        long available = hasVisiblePlan() ? plan.availableForNewBucket(all, month, thisMonthOnly) : 0;
-        EditText target = !hasVisiblePlan() ? null : allocationField(form,
-                (thisMonthOnly ? "This month only" : "This month onward") + " · "
-                        + Money.format(BigInteger.valueOf(available), currency) + " available", R.string.target);
+        YearMonth from = month;
+        Spinner scope = hasVisiblePlan() ? scopePicker(form, Ledger.Scope.ONWARD) : null;
+        EditText target;
+        if (scope != null) {
+            TextView available = label("", 14);
+            form.addView(available);
+            target = field(form, R.string.target);
+            target.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            scope.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    long left = MonthlyPlan.availableForNewBucket(config, all, overrides, from, scopeOf(scope));
+                    available.setText(getString(R.string.target_available, Money.format(BigInteger.valueOf(left), currency)));
+                }
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+        } else target = null;
         AlertDialog dialog = showForm(getString(R.string.create_bucket), form, R.string.create);
         dialog.getButton(-1).setOnClickListener(v -> {
             String value = name.getText().toString().trim();
@@ -956,9 +968,10 @@ public class MainActivity extends Activity {
             }
             String key = section.getSelectedItemPosition() == 0 ? Ledger.OPTIONAL : Ledger.ESSENTIAL;
             Long amount;
+            Ledger.Scope duration = scope == null ? Ledger.Scope.ONWARD : scopeOf(scope);
             try {
                 amount = target == null ? null : Money.allocation(target.getText().toString());
-                if (amount != null && amount > available)
+                if (amount != null && amount > MonthlyPlan.availableForNewBucket(config, all, overrides, from, duration))
                     throw new IllegalArgumentException("Target exceeds unallocated income.");
             } catch (IllegalArgumentException e) {
                 target.requestFocus();
@@ -967,8 +980,7 @@ public class MainActivity extends Activity {
             }
             full = 0;
             sectionKey = key;
-            YearMonth from = month;
-            persist(dialog, () -> ledger.createBucket(value, key, amount, from), true);
+            persist(dialog, () -> ledger.createBucket(value, key, amount, from, duration), true);
         });
     }
 
