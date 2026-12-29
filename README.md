@@ -37,6 +37,12 @@ are skipped. Neither option changes
 purchases or earlier months. Each month starts with its targets, not the
 previous month's balances. See the [reallocation checks](docs/tests/BB-10.md).
 
+In either mode, open **Settings → Recurring expenses → New schedule**.
+Choose a bucket, amount, start date and weekly or monthly frequency. A past
+start date records all payments due through today. The app catches up offline
+when you return. **Stop repeating** keeps past purchases and cancels future
+ones. See the [recurring expense checks](docs/tests/BB-11.md).
+
 The default currency is CAD. Changing it in Settings relabels amounts without
 conversion. Neither mode needs an account or network. Tracking needs no budget.
 
@@ -62,6 +68,9 @@ enter each portion, including the first, then **Apply split** and **Save**. Tap 
 purchase in a bucket or Activity to edit it or confirm removal.
 
 ## Device tests
+
+See the [cumulative milestone 2 results](docs/tests/milestone-2.md) for the
+tested build, screenshots and remaining human timing check.
 
 Run each flow separately on a fresh English-language phone emulator, with
 animations disabled. The tests add synthetic records. For the combined
