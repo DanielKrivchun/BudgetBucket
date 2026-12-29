@@ -1,8 +1,15 @@
 <resources>
+    <string name="move_budget">Move budget</string>
+    <string name="move_amount">Amount to move</string>
+    <string name="move">Move</string>
     <string name="budgeting">BUDGETING · %1$s</string>
+    <string name="goal">Savings amount</string>
+    <string name="percent">Savings percentage (0 to 100)</string>
+    <string name="actual">Leave blank for an estimate</string>
     <string name="income">Monthly income</string>
-    <string name="over_income">%1$s over projected income</string>
+    <string name="over_income">%1$s over allocation capacity</string>
     <string name="unallocated">%1$s unallocated</string>
+    <string name="target_available">%1$s available</string>
     <string name="target">Monthly target</string>
     <string name="start_plan">Start budgeting</string>
     <string name="tracking">TRACKING · %1$s</string>
@@ -14,6 +21,8 @@
     <string name="bucket_hint">Bucket name</string>
     <string name="create">Create</string>
     <string name="save">Save</string>
+    <string name="schedule">Schedule</string>
+    <string name="amount_hint">Amount</string>
     <string name="no_matches">No matching buckets</string>
     <string name="note_hint">Note (optional)</string>
     <string name="empty">Create a bucket like Groceries to start tracking your spending.</string>
