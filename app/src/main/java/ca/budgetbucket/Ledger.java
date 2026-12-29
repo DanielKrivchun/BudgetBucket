@@ -174,6 +174,25 @@ final class Ledger extends SQLiteOpenHelper {
         }
     }
 
+    void transfer(YearMonth month, long from, long to, long amount) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            Settings config = settings();
+            List<Bucket> all = readBuckets();
+            MonthlyPlan plan = MonthlyPlan.resolve(config, all, monthOverrides(), month);
+            if (!config.budgeting() || plan == null)
+                throw new IllegalArgumentException("Reopen a month with a budget.");
+            Bucket source = new MonthView(all, month, null, java.time.ZoneId.systemDefault(), plan.targets())
+                    .buckets.stream().filter(b -> b.id == from).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Choose a source bucket."));
+            replaceMonth(db, month, plan.transfer(source, to, amount));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     private void replaceMonth(SQLiteDatabase db, YearMonth month, MonthlyPlan plan) {
         db.execSQL("INSERT OR REPLACE INTO month_plans VALUES (?, ?)", new Object[]{month.toString(), plan.income()});
         plan.targets().forEach((id, target) -> insertTarget(db, month, id, target));

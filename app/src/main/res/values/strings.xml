@@ -1,4 +1,7 @@
 <resources>
+    <string name="move_budget">Move budget</string>
+    <string name="move_amount">Amount to move</string>
+    <string name="move">Move</string>
     <string name="budgeting">BUDGETING · %1$s</string>
     <string name="income">Monthly income</string>
     <string name="over_income">%1$s over projected income</string>

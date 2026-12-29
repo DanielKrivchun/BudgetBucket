@@ -126,8 +126,9 @@ public class TrackingTest {
             onView(withText("$0.00")).check(matches(hasSibling(withText("Restaurants"))));
         }
         new HistoryDeviceTest().previewEditAndRemove();
+        new TransferDeviceTest().moveBudget();
         try (Ledger ledger = new Ledger(androidx.test.core.app.ApplicationProvider.getApplicationContext())) {
-            ledger.createBucket("Memberships", Ledger.OPTIONAL);
+            ledger.createBucket("Memberships", Ledger.OPTIONAL, 0L, java.time.YearMonth.now());
         }
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             tap("Settings");

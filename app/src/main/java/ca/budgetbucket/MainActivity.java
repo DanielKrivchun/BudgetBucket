@@ -206,6 +206,8 @@ public class MainActivity extends Activity {
                 hasVisiblePlan() ? plan.targets() : java.util.Collections.emptyMap());
         if (config.budgeting() && plan == null)
             filters.addView(action("Set monthly plan", () -> showPlanForm(all, null, ledger::planMonth)));
+        if (hasVisiblePlan() && plan.targets().size() > 1)
+            filters.addView(action(getString(R.string.move_budget), this::moveBudget));
         if (full != 0) {
             filters.addView(action("‹ All buckets", () -> { full = 0; render(); }));
             for (Ledger.Bucket bucket : view.buckets) if (bucket.id == full) renderBucket(bucket);
@@ -755,6 +757,47 @@ public class MainActivity extends Activity {
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         editor.show();
         return editor;
+    }
+
+    private void moveBudget() {
+        YearMonth selected = month;
+        List<Ledger.Bucket> choices = new MonthView(all, selected, null, ZoneId.systemDefault(), plan.targets()).buckets;
+        choices.removeIf(b -> !plan.targets().containsKey(b.id));
+        LinearLayout form = form();
+        String[] labels = new String[choices.size() + 1];
+        labels[0] = "From bucket";
+        for (int i = 0; i < choices.size(); i++) {
+            Ledger.Bucket b = choices.get(i);
+            labels[i + 1] = b.name + " · " + balance(b.remaining());
+        }
+        Spinner from = spinner(labels, 0);
+        Spinner to = bucketPicker(choices, 0, "To bucket");
+        form.addView(from);
+        form.addView(to);
+        EditText amount = allocationField(form, "This month only · " + currency, R.string.move_amount);
+        AlertDialog dialog = showForm("Move budget · " + selected.format(DateTimeFormatter.ofPattern("MMMM yyyy")),
+                form, R.string.move);
+        dialog.getButton(-1).setOnClickListener(v -> {
+            try {
+                if (from.getSelectedItemPosition() == 0 || to.getSelectedItemPosition() == 0)
+                    throw new IllegalArgumentException("Choose both buckets.");
+                Ledger.Bucket source = choices.get(from.getSelectedItemPosition() - 1);
+                Ledger.Bucket destination = choices.get(to.getSelectedItemPosition() - 1);
+                long cents = Money.cents(amount.getText().toString());
+                plan.transfer(source, destination.id, cents);
+                Runnable save = () -> persist(dialog,
+                        () -> ledger.transfer(selected, source.id, destination.id, cents), false);
+                if (Ledger.ESSENTIAL.equals(source.section)) {
+                    new AlertDialog.Builder(this).setTitle("Move money away from essentials?")
+                            .setMessage(source.name + " will have "
+                                    + balance(source.remaining().subtract(BigInteger.valueOf(cents))) + ".")
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton("Move anyway", (d, which) -> save.run()).show();
+                } else save.run();
+            } catch (IllegalArgumentException e) {
+                amount.setError(e.getMessage());
+            }
+        });
     }
 
     private void assignTarget(Ledger.Bucket bucket) {

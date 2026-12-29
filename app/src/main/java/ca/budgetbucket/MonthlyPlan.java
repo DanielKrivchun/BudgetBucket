@@ -38,6 +38,18 @@ record MonthlyPlan(long income, Map<Long, Long> targets) {
         return left;
     }
 
+    MonthlyPlan transfer(Ledger.Bucket source, long destination, long amount) {
+        if (source.id == destination || !targets.containsKey(source.id) || !targets.containsKey(destination))
+            throw new IllegalArgumentException("Choose two different buckets with targets.");
+        if (amount <= 0 || source.total.add(java.math.BigInteger.valueOf(amount))
+                .compareTo(java.math.BigInteger.valueOf(targets.get(source.id))) > 0)
+            throw new IllegalArgumentException("Move a positive amount within the source’s remaining budget.");
+        Map<Long, Long> updated = new HashMap<>(targets);
+        updated.put(source.id, targets.get(source.id) - amount);
+        updated.put(destination, targets.get(destination) + amount);
+        return new MonthlyPlan(income, updated);
+    }
+
     long unallocated() {
         long left = income;
         for (long target : targets.values()) left -= target;

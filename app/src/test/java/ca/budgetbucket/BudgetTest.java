@@ -16,6 +16,34 @@ public class BudgetTest {
     private final Ledger.Bucket rent = new Ledger.Bucket(3, "Rent", Ledger.ESSENTIAL, 10000L, month);
     private final List<Ledger.Bucket> buckets = Arrays.asList(food, culture, rent);
 
+    @Test public void transferCoversOverspendingWithoutMovingThePurchase() {
+        culture.add(new Ledger.Expense(32000, date, "Tickets"));
+        MonthlyPlan plan = new MonthlyPlan(95000, MonthlyPlan.ongoingTargets(buckets, month));
+        MonthlyPlan moved = plan.transfer(view().buckets.get(1), culture.id, 2000);
+        MonthView after = new MonthView(buckets, month, Ledger.OPTIONAL, ZoneOffset.UTC, moved.targets());
+        assertEquals(BigInteger.ZERO, after.buckets.get(0).remaining());
+        assertEquals(BigInteger.valueOf(48000), after.buckets.get(1).remaining());
+        assertEquals(BigInteger.valueOf(32000), after.overall);
+        assertEquals(BigInteger.valueOf(90000), after.totalBudget);
+        assertEquals(5000, moved.unallocated());
+    }
+
+    @Test public void transferIsLimitedToPositiveRemainingAndDistinctPlannedBuckets() {
+        food.add(new Ledger.Expense(48000, date, ""));
+        MonthlyPlan plan = new MonthlyPlan(90000, MonthlyPlan.ongoingTargets(buckets, month));
+        Ledger.Bucket source = view().buckets.get(0);
+        for (long invalid : new long[]{-1, 0, 2001, Long.MAX_VALUE})
+            assertThrows(IllegalArgumentException.class, () -> plan.transfer(source, rent.id, invalid));
+        assertThrows(IllegalArgumentException.class, () -> plan.transfer(source, source.id, 1));
+        assertThrows(IllegalArgumentException.class, () -> plan.transfer(source, 999, 1));
+        MonthlyPlan moved = plan.transfer(source, rent.id, 2000);
+        assertEquals(BigInteger.valueOf(78000), new MonthView(buckets, month,
+                Ledger.OPTIONAL, ZoneOffset.UTC, moved.targets()).budget);
+        assertEquals(BigInteger.valueOf(12000), new MonthView(buckets, month,
+                Ledger.ESSENTIAL, ZoneOffset.UTC, moved.targets()).budget);
+        assertEquals(Long.valueOf(50000), plan.targets().get(food.id));
+    }
+
     private MonthView view() {
         return new MonthView(buckets, month, Ledger.OPTIONAL, ZoneOffset.UTC);
     }
