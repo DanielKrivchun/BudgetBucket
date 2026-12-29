@@ -52,7 +52,7 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     Ledger(Context context) {
-        super(context, "ledger.db", null, 5);
+        super(context, "ledger.db", null, 6);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -70,6 +70,15 @@ final class Ledger extends SQLiteOpenHelper {
                 "CHECK(cents > 0), PRIMARY KEY(bucket_id, purchase_id))");
         addPlanColumns(db);
         addMode(db);
+        addIncome(db);
+    }
+
+    private void addIncome(SQLiteDatabase db) {
+        for (String table : new String[]{"settings", "month_plans"}) {
+            db.execSQL("ALTER TABLE " + table + " ADD COLUMN goal INTEGER NOT NULL DEFAULT 0 CHECK(goal >= 0)");
+            db.execSQL("ALTER TABLE " + table + " ADD COLUMN percentage INTEGER NOT NULL DEFAULT 0");
+        }
+        db.execSQL("ALTER TABLE month_plans ADD COLUMN actual INTEGER CHECK(actual >= 0)");
     }
 
     private void addMode(SQLiteDatabase db) {
@@ -97,6 +106,7 @@ final class Ledger extends SQLiteOpenHelper {
         }
         if (oldVersion < 4) addPlanColumns(db);
         if (oldVersion < 5) addMode(db);
+        if (oldVersion < 6) addIncome(db);
     }
 
     private void createSettings(SQLiteDatabase db) {
@@ -104,13 +114,18 @@ final class Ledger extends SQLiteOpenHelper {
         db.execSQL("INSERT INTO settings VALUES (0, 'CAD')");
     }
 
-    record Settings(boolean ready, String currency, Long income, YearMonth from, boolean budgeting) {}
+    record Settings(boolean ready, String currency, Long income, YearMonth from, boolean budgeting, SavingsGoal goal) {
+        Settings(boolean ready, String currency, Long income, YearMonth from, boolean budgeting) {
+            this(ready, currency, income, from, budgeting, SavingsGoal.NONE);
+        }
+    }
 
     Settings settings() {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT ready, currency, income, plan_from, budgeting FROM settings", null)) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT ready, currency, income, plan_from, budgeting, goal, percentage FROM settings", null)) {
             c.moveToFirst();
             return new Settings(c.getInt(0) == 1, c.getString(1),
-                    c.isNull(2) ? null : c.getLong(2), c.isNull(3) ? null : YearMonth.parse(c.getString(3)), c.getInt(4) == 1);
+                    c.isNull(2) ? null : c.getLong(2), c.isNull(3) ? null : YearMonth.parse(c.getString(3)), c.getInt(4) == 1,
+                    new SavingsGoal(c.getLong(5), c.getInt(6) == 1));
         }
     }
 
@@ -119,14 +134,18 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     void planMonth(YearMonth month, long income, List<Bucket> choices) {
-        if (MonthView.unallocated(income, choices).signum() < 0)
-            throw new IllegalArgumentException("Targets exceed projected income.");
+        planMonth(month, income, choices, SavingsGoal.NONE);
+    }
+
+    void planMonth(YearMonth month, long income, List<Bucket> choices, SavingsGoal goal) {
+        if (MonthView.unallocated(income - goal.reserve(income), choices).signum() < 0)
+            throw new IllegalArgumentException("Targets exceed income available after savings.");
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
             if (settings().income() == null) {
-                db.execSQL("UPDATE settings SET budgeting=1, income=?, plan_from=?",
-                        new Object[]{income, month.toString()});
+                db.execSQL("UPDATE settings SET budgeting=1, income=?, plan_from=?, goal=?, percentage=?",
+                        new Object[]{income, month.toString(), goal.value(), goal.percentage() ? 1 : 0});
                 for (Bucket b : choices) {
                     db.execSQL("UPDATE buckets SET target=?, target_from=? WHERE id=?",
                             new Object[]{b.target, month.toString(), b.id});
@@ -134,9 +153,22 @@ final class Ledger extends SQLiteOpenHelper {
             } else {
                 Map<Long, Long> targets = new HashMap<>();
                 for (Bucket b : choices) targets.put(b.id, b.target);
-                replaceMonth(db, month, new MonthlyPlan(income, targets));
+                replaceMonth(db, month, new MonthlyPlan(income, targets, goal, null));
                 setBudgeting(true);
             }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    void updateIncome(YearMonth month, long projected, SavingsGoal goal, Long actual) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            MonthlyPlan plan = MonthlyPlan.resolve(settings(), readBuckets(), monthOverrides(), month);
+            if (plan == null) throw new IllegalArgumentException("Reopen the month to set a plan.");
+            replaceMonth(db, month, plan.withIncome(projected, goal, actual));
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -158,7 +190,8 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     private void replaceMonth(SQLiteDatabase db, YearMonth month, MonthlyPlan plan) {
-        db.execSQL("INSERT OR REPLACE INTO month_plans VALUES (?, ?)", new Object[]{month.toString(), plan.income()});
+        db.execSQL("INSERT OR REPLACE INTO month_plans (month, income, goal, percentage, actual) VALUES (?, ?, ?, ?, ?)",
+                new Object[]{month.toString(), plan.income(), plan.goal().value(), plan.goal().percentage() ? 1 : 0, plan.actual()});
         plan.targets().forEach((id, target) -> insertTarget(db, month, id, target));
     }
 
@@ -168,13 +201,13 @@ final class Ledger extends SQLiteOpenHelper {
 
     void resetPlan(YearMonth month) {
         // REPLACE cascades only to the selected month's explicit targets.
-        getWritableDatabase().execSQL("INSERT OR REPLACE INTO month_plans VALUES (?, NULL)",
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO month_plans (month, income) VALUES (?, NULL)",
                 new Object[]{month.toString()});
     }
 
     Map<YearMonth, MonthlyPlan> monthOverrides() {
         Map<YearMonth, MonthlyPlan> plans = new HashMap<>();
-        String query = "SELECT m.month, m.income, t.bucket_id, t.target FROM month_plans m "
+        String query = "SELECT m.month, m.income, t.bucket_id, t.target, m.goal, m.percentage, m.actual FROM month_plans m "
                 + "LEFT JOIN month_targets t ON m.month=t.month";
         try (Cursor c = getReadableDatabase().rawQuery(query, null)) {
             while (c.moveToNext()) {
@@ -182,7 +215,8 @@ final class Ledger extends SQLiteOpenHelper {
                 if (c.isNull(1)) {
                     plans.put(month, null);
                 } else {
-                    MonthlyPlan plan = plans.computeIfAbsent(month, k -> new MonthlyPlan(c.getLong(1), new HashMap<>()));
+                    MonthlyPlan plan = plans.computeIfAbsent(month, k -> new MonthlyPlan(c.getLong(1), new HashMap<>(),
+                            new SavingsGoal(c.getLong(4), c.getInt(5) == 1), c.isNull(6) ? null : c.getLong(6)));
                     if (!c.isNull(2)) plan.targets().put(c.getLong(2), c.getLong(3));
                 }
             }
@@ -202,15 +236,20 @@ final class Ledger extends SQLiteOpenHelper {
     }
 
     void start(List<Bucket> choices, Long income, YearMonth from) {
-        if (income != null && MonthView.unallocated(income, choices).signum() < 0)
-            throw new IllegalArgumentException("Targets exceed projected income.");
+        start(choices, income, from, SavingsGoal.NONE);
+    }
+
+    void start(List<Bucket> choices, Long income, YearMonth from, SavingsGoal goal) {
+        if (income != null && MonthView.unallocated(income - goal.reserve(income), choices).signum() < 0)
+            throw new IllegalArgumentException("Targets exceed income available after savings.");
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
             if (!settings().ready()) {
                 for (Bucket b : choices) insertBucket(db, b.name, b.section, b.target, from);
-                db.execSQL("UPDATE settings SET ready=1, income=?, plan_from=?, budgeting=?",
-                        new Object[]{income, from == null ? null : from.toString(), income == null ? 0 : 1});
+                db.execSQL("UPDATE settings SET ready=1, income=?, plan_from=?, budgeting=?, goal=?, percentage=?",
+                        new Object[]{income, from == null ? null : from.toString(), income == null ? 0 : 1,
+                                goal.value(), goal.percentage() ? 1 : 0});
             }
             db.setTransactionSuccessful();
         } finally {

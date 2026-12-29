@@ -1,16 +1,21 @@
 package ca.budgetbucket;
 
+import java.math.BigInteger;
 import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-record MonthlyPlan(long income, Map<Long, Long> targets) {
+record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long actual) {
+    MonthlyPlan(long income, Map<Long, Long> targets) {
+        this(income, targets, SavingsGoal.NONE, null);
+    }
+
     static MonthlyPlan resolve(Ledger.Settings config, List<Ledger.Bucket> buckets,
                                Map<YearMonth, MonthlyPlan> overrides, YearMonth month) {
         if (overrides.containsKey(month)) return overrides.get(month);
         if (config.from() == null || month.isBefore(config.from())) return null;
-        return new MonthlyPlan(config.income(), ongoingTargets(buckets, month));
+        return new MonthlyPlan(config.income(), ongoingTargets(buckets, month), config.goal(), null);
     }
 
     static Map<Long, Long> ongoingTargets(List<Ledger.Bucket> buckets, YearMonth month) {
@@ -25,20 +30,48 @@ record MonthlyPlan(long income, Map<Long, Long> targets) {
         if (target > unallocated()) throw new IllegalArgumentException("Target exceeds unallocated income.");
         Map<Long, Long> updated = new HashMap<>(targets);
         updated.put(id, target);
-        return new MonthlyPlan(income, updated);
+        return withTargets(updated);
+    }
+
+    MonthlyPlan withTargets(Map<Long, Long> updated) {
+        return new MonthlyPlan(income, updated, goal, actual);
     }
 
     // Ongoing targets can start in different months. Reserve later commitments too.
     long availableForNewBucket(List<Ledger.Bucket> buckets, boolean thisMonthOnly) {
         if (thisMonthOnly) return unallocated();
-        long left = income;
+        long left = income - goal.reserve(income);
         for (Ledger.Bucket b : buckets) {
             if (b.target != null) left -= b.target;
         }
         return left;
     }
 
+    MonthlyPlan withIncome(long projected, SavingsGoal savings, Long confirmed) {
+        return new MonthlyPlan(projected, targets, savings, confirmed);
+    }
+
+    BigInteger surplus(BigInteger spent) {
+        return BigInteger.valueOf(actual == null ? income : actual).subtract(spent);
+    }
+
+    private BigInteger leftAtPlan() {
+        return surplus(BigInteger.valueOf(income - projectedSavings()));
+    }
+
+    BigInteger spendingGap() {
+        return leftAtPlan().negate().max(BigInteger.ZERO);
+    }
+
+    BigInteger gapIncludingGoal() {
+        return BigInteger.valueOf(goal.reserve(income)).subtract(leftAtPlan()).max(BigInteger.ZERO);
+    }
+
     long unallocated() {
+        return projectedSavings() - goal.reserve(income);
+    }
+
+    long projectedSavings() {
         long left = income;
         for (long target : targets.values()) left -= target;
         return left;
