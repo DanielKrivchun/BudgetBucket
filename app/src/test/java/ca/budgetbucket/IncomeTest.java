@@ -44,4 +44,13 @@ public class IncomeTest {
                 SavingsGoal.fixed(100), null);
         assertThrows(IllegalArgumentException.class, () -> plan.withTarget(2, 100));
     }
+
+    @Test public void movingMoneyDoesNotDiscardConfirmedIncomeOrSavings() {
+        MonthlyPlan plan = new MonthlyPlan(500000, Collections.emptyMap(), SavingsGoal.fixed(50000), 420000L)
+                .withTarget(1, 430000).withTarget(2, 20000);
+        MonthlyPlan moved = plan.transfer(new Ledger.Bucket(1, "Rent", Ledger.ESSENTIAL), 2, 1000);
+        assertEquals(plan.actual(), moved.actual());
+        assertEquals(plan.goal(), moved.goal());
+        assertEquals(BigInteger.valueOf(80000), moved.gapIncludingGoal());
+    }
 }
