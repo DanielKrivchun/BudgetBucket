@@ -21,13 +21,23 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
     static Map<Long, Long> ongoingTargets(List<Ledger.Bucket> buckets, YearMonth month) {
         Map<Long, Long> targets = new HashMap<>();
         for (Ledger.Bucket b : buckets) {
-            if (b.from != null && !month.isBefore(b.from)) targets.put(b.id, b.target);
+            Map.Entry<YearMonth, Long> entry = b.schedule.floorEntry(month);
+            if (entry != null) targets.put(b.id, entry.getValue());
         }
         return targets;
     }
 
+    static java.util.Set<YearMonth> boundaries(List<Ledger.Bucket> buckets, YearMonth month) {
+        java.util.Set<YearMonth> dates = new java.util.TreeSet<>();
+        dates.add(month);
+        for (Ledger.Bucket b : buckets) dates.addAll(b.schedule.tailMap(month).keySet());
+        return dates;
+    }
+
     MonthlyPlan withTarget(long id, long target) {
-        if (target > unallocated()) throw new IllegalArgumentException("Target exceeds unallocated income.");
+        long increase = target - targets.getOrDefault(id, 0L);
+        if (target < 0 || increase > Math.max(0, unallocated()))
+            throw new IllegalArgumentException("Target exceeds available income.");
         Map<Long, Long> updated = new HashMap<>(targets);
         updated.put(id, target);
         return withTargets(updated);
@@ -38,11 +48,11 @@ record MonthlyPlan(long income, Map<Long, Long> targets, SavingsGoal goal, Long 
     }
 
     // Ongoing targets can start in different months. Reserve later commitments too.
-    long availableForNewBucket(List<Ledger.Bucket> buckets, boolean thisMonthOnly) {
+    long availableForNewBucket(List<Ledger.Bucket> buckets, YearMonth month, boolean thisMonthOnly) {
         if (thisMonthOnly) return unallocated();
-        long left = income - goal.reserve(income);
-        for (Ledger.Bucket b : buckets) {
-            if (b.target != null) left -= b.target;
+        long left = unallocated();
+        for (YearMonth date : boundaries(buckets, month)) {
+            left = Math.min(left, withTargets(ongoingTargets(buckets, date)).unallocated());
         }
         return left;
     }

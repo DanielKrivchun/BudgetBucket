@@ -43,6 +43,7 @@ public class TransferDeviceTest {
         }
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(withText(R.string.move_budget)).perform(scrollTo(), click());
+            onView(withText("This month only")).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText("From bucket")).perform(click());
             onView(withText("Rent · $100.00 left")).inRoot(isPlatformPopup()).perform(click());
             onView(withText("To bucket")).perform(click());
@@ -55,6 +56,12 @@ public class TransferDeviceTest {
             onView(withText("Move")).perform(click());
             onView(withText("Move anyway")).perform(click());
             onView(withText("$320.00 spent of $330.00")).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withContentDescription("Edit target for Dinner")).perform(scrollTo(), click());
+            onView(withText("This month onward")).perform(scrollTo(), click());
+            onView(withText("This month only")).inRoot(isPlatformPopup()).perform(click());
+            onView(withHint("Monthly target")).perform(replaceText("300"), closeSoftKeyboard());
+            onView(withText("Save")).perform(click());
+            onView(withText("$320.00 spent of $300.00")).perform(scrollTo()).check(matches(isDisplayed()));
         }
     }
 }
