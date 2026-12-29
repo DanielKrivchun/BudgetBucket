@@ -6,9 +6,15 @@ with an empty list. Both modes open on the current month's Discretionary buckets
 
 Budgeting asks for projected monthly income and a target for each selected
 bucket. Enter zero explicitly for a bucket with no allowance. Targets cannot
-exceed income in total, but spending is never blocked. The header shows the
+exceed projected income less the optional savings goal at setup, but spending is never blocked. The header shows the
 section balance, overall budget and unallocated income. Each row shows how
 much is left or over, with spending and target below. [Budgeting checks](docs/tests/BB-07.md).
+
+Choose **Income and savings** in Buckets to correct the selected month's
+projection, goal or confirmed income without moving targets. Leave actual
+income blank for an estimate. A percentage goal uses the projection, not
+actual income. Projected savings assume you spend every target; income less
+spending uses recorded purchases instead. See the [income checks](docs/tests/BB-09.md).
 
 Use **Settings → Switch to Budgeting** to plan the selected month with existing
 purchases. **Switch to Tracking** hides the plan without clearing it. If you
