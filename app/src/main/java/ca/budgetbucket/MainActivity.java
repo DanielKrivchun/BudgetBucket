@@ -15,6 +15,7 @@ import android.widget.*;
 
 import java.math.BigInteger;
 import java.text.DateFormat;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -53,6 +54,7 @@ public class MainActivity extends Activity {
     private Ledger ledger;
     private LinearLayout cards;
     private AlertDialog editor;
+    private List<Ledger.Schedule> schedules = new ArrayList<>();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -72,6 +74,21 @@ public class MainActivity extends Activity {
         IO.execute(this::load);
     }
 
+    @Override protected void onRestart() {
+        super.onRestart();
+        LocalDate today = LocalDate.now();
+        if (schedules.stream().anyMatch(s -> !s.next().isAfter(today))) IO.execute(this::resumeSchedules);
+    }
+
+    private void resumeSchedules() {
+        try {
+            ledger.catchUp();
+            load();
+        } catch (SQLiteException e) {
+            runOnUiThread(() -> showMessage(R.string.load_error, () -> IO.execute(this::resumeSchedules)));
+        }
+    }
+
     @Override protected void onDestroy() {
         if (editor != null) editor.dismiss();
         IO.execute(ledger::close);
@@ -81,6 +98,7 @@ public class MainActivity extends Activity {
     private void load() {
         try {
             Ledger.Settings config = ledger.settings();
+            List<Ledger.Schedule> savedSchedules = ledger.schedules();
             List<Ledger.Bucket> buckets = ledger.readBuckets();
             Map<YearMonth, MonthlyPlan> savedPlans = ledger.monthOverrides();
             runOnUiThread(() -> {
@@ -89,6 +107,7 @@ public class MainActivity extends Activity {
                 ((TextView) findViewById(R.id.tracking)).setText(getString(
                         config.budgeting() ? R.string.budgeting : R.string.tracking, currency));
                 this.config = config;
+                schedules = savedSchedules;
                 overrides = savedPlans;
                 if (!config.ready()) {
                     onboarding();
@@ -356,15 +375,90 @@ public class MainActivity extends Activity {
         if (hasVisiblePlan() && !activity) {
             form.addView(action("Reset monthly plan", this::previewReset));
         }
+        if (!all.isEmpty()) form.addView(action("Recurring expenses", this::showSchedules));
         form.addView(label("Primary currency", 16));
         form.addView(choice);
         form.addView(label("Changes labels only. No exchange rate is applied.", 13));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
         editor = new AlertDialog.Builder(this).setTitle("Settings")
-                .setView(form).setNegativeButton(android.R.string.cancel, null)
+                .setView(scroll).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.save, null).show();
         editor.getButton(-1).setOnClickListener(v -> {
             String code = (String) choice.getSelectedItem();
             persist(editor, () -> ledger.setCurrency(code), false);
+        });
+    }
+
+    private void showSchedules() {
+        editor.dismiss();
+        LinearLayout form = form();
+        form.addView(action("New schedule", this::newSchedule));
+        if (schedules.isEmpty()) form.addView(label("No scheduled expenses", 16));
+        for (Ledger.Schedule s : schedules) {
+            String title = s.name().isEmpty() ? s.bucket().name : s.name() + " · " + s.bucket().name;
+            form.addView(label(title, 16));
+            form.addView(label(Money.format(BigInteger.valueOf(s.cents()), currency) + " · "
+                    + s.frequency().label + " · Next " + s.next(), 14));
+            form.addView(action("Stop repeating", () -> {
+                editor.dismiss();
+                editor = new AlertDialog.Builder(this).setTitle("Stop repeating " + title + "?")
+                        .setMessage("Past purchases will stay in your history.")
+                        .setNegativeButton(android.R.string.cancel, null).setPositiveButton("Stop", null).show();
+                AlertDialog confirm = editor;
+                confirm.getButton(-1).setOnClickListener(v -> persist(confirm, () -> ledger.stopSchedule(s.id()), false));
+            }));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        editor = new AlertDialog.Builder(this).setTitle("Recurring expenses").setView(scroll)
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void newSchedule() {
+        editor.dismiss();
+        LinearLayout form = form();
+        EditText amount = allocationField(form, "Amount (" + currency + ")", R.string.amount_hint);
+        EditText name = field(form, R.string.name_hint);
+        List<Ledger.Bucket> choices = all;
+        Spinner bucket = bucketPicker(choices, 0, "Choose bucket");
+        form.addView(bucket);
+        form.addView(label("Start date", 14));
+        Button date = new Button(this);
+        date.setText(LocalDate.now().toString());
+        date.setOnClickListener(v -> {
+            LocalDate start = LocalDate.parse(date.getText());
+            new android.app.DatePickerDialog(this,
+                    (picker, year, m, day) -> date.setText(LocalDate.of(year, m + 1, day).toString()),
+                    start.getYear(), start.getMonthValue() - 1, start.getDayOfMonth()).show();
+        });
+        form.addView(date);
+        form.addView(label("Frequency", 14));
+        Frequency[] options = Frequency.values();
+        String[] labels = new String[options.length];
+        for (int i = 0; i < options.length; i++) labels[i] = options[i].label;
+        Spinner frequency = spinner(labels, 0);
+        form.addView(frequency);
+        form.addView(label("All dates through today will be recorded now. Future dates post when you open the app.", 13));
+        AlertDialog dialog = showForm("New schedule", form, R.string.schedule);
+        dialog.getButton(-1).setOnClickListener(v -> {
+            long cents;
+            try {
+                cents = Money.cents(amount.getText().toString());
+            } catch (IllegalArgumentException error) {
+                amount.requestFocus();
+                amount.setError(error.getMessage());
+                return;
+            }
+            if (bucket.getSelectedItemPosition() == 0) {
+                bucket.performClick();
+                return;
+            }
+            long id = choices.get(bucket.getSelectedItemPosition() - 1).id;
+            String title = name.getText().toString().trim();
+            LocalDate start = LocalDate.parse(date.getText());
+            Frequency repeat = options[frequency.getSelectedItemPosition()];
+            persist(dialog, () -> ledger.schedule(id, title, cents, start, repeat), false);
         });
     }
 

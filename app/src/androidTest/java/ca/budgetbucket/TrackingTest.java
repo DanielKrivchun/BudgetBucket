@@ -126,5 +126,25 @@ public class TrackingTest {
             onView(withText("$0.00")).check(matches(hasSibling(withText("Restaurants"))));
         }
         new HistoryDeviceTest().previewEditAndRemove();
+        try (Ledger ledger = new Ledger(androidx.test.core.app.ApplicationProvider.getApplicationContext())) {
+            ledger.createBucket("Memberships", Ledger.OPTIONAL);
+        }
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            tap("Settings");
+            tap("Recurring expenses");
+            tap("New schedule");
+            entry("Amount", "42");
+            entry("Name (optional)", "Book club");
+            choose("Choose bucket", "Memberships · discretionary");
+            choose("Monthly", "Weekly");
+            onView(withText(R.string.schedule)).perform(click());
+            tap("Activity");
+            entry("Search by name", "Book club");
+            visible("1 purchase · $42.00");
+            reopen(scenario);
+            tap("Activity");
+            entry("Search by name", "Book club");
+            visible("1 purchase · $42.00");
+        }
     }
 }
