@@ -126,5 +126,6 @@ public class TrackingTest {
             onView(withText("$0.00")).check(matches(hasSibling(withText("Restaurants"))));
         }
         new HistoryDeviceTest().previewEditAndRemove();
+        new TransferDeviceTest().moveBudget();
     }
 }
